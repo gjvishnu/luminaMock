@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "material-react-toastify";
 import {
   BriefcaseBusiness,
@@ -7,11 +7,11 @@ import {
   Download,
   Eye,
   EyeOff,
-  Filter,
   LoaderCircle,
   Lock,
   Mail,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
@@ -19,28 +19,34 @@ import {
   UserPlus,
   Users,
   X,
+  UserX,
 } from "lucide-react";
+import { EmptyState, ErrorState, LoadingState } from "./feedback/DataStates";
 import {
   type CreateUserRequest,
   type ManagedUser,
+  type UserListParams,
   useCreateUserMutation,
   useDeactivateUserMutation,
   useGetUsersQuery,
+  useLazyGetUsersQuery,
 } from "../redux/api";
 import { useUserRole } from "../context/useUserRole";
 
-type FormRole = CreateUserRequest["role"];
-type UserRoleTab = "STUDENT" | "PLACEMENT_OFFICER" | "ADMIN" | "RECRUITER";
-type UserStatusFilter = "ALL" | "ACTIVE" | "INACTIVE";
+// Search, filters, counts and paging all come from GET /api/users.
 
-const roleTabs: { key: UserRoleTab; label: string }[] = [
-  { key: "STUDENT", label: "Students" },
-  { key: "PLACEMENT_OFFICER", label: "Placement Officers" },
-  { key: "ADMIN", label: "Admins" },
-  { key: "RECRUITER", label: "Recruiters" },
+type FormRole = CreateUserRequest["role"];
+type UserRoleTab = NonNullable<UserListParams["role"]>;
+
+const roleTabs: { key: UserRoleTab; label: string; summaryKey: "students" | "placementOfficers" | "admins" | "recruiters" }[] = [
+  { key: "STUDENT", label: "Students", summaryKey: "students" },
+  { key: "PLACEMENT_OFFICER", label: "Placement Officers", summaryKey: "placementOfficers" },
+  { key: "ADMIN", label: "Admins", summaryKey: "admins" },
+  { key: "RECRUITER", label: "Recruiters", summaryKey: "recruiters" },
 ];
 
-const EMPTY_USERS: ManagedUser[] = [];
+const PAGE_SIZE = 10;
+const SEARCH_DELAY_MS = 300;
 
 function getApiErrorMessage(error: unknown) {
   if (typeof error === "object" && error !== null && "data" in error) {
@@ -52,52 +58,28 @@ function getApiErrorMessage(error: unknown) {
   return "Something went wrong. Please try again.";
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 function formatDate(rawDate?: string) {
   if (!rawDate) return "—";
   const date = new Date(rawDate);
   if (Number.isNaN(date.getTime())) return rawDate;
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return `${String(date.getDate()).padStart(2, "0")} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
-function getInitials(value: string) {
-  const name = value.split("@")[0].replace(/[._-]/g, " ").trim();
-  const parts = name.split(/\s+/).filter(Boolean);
+function getInitials(user: ManagedUser) {
+  const source = user.name?.trim() || user.email.split("@")[0].replace(/[._-]/g, " ");
+  const parts = source.split(/\s+/).filter(Boolean);
   if (parts.length > 1) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return name.slice(0, 2).toUpperCase() || "US";
+  return source.slice(0, 2).toUpperCase() || "US";
 }
 
-function getUserField(user: ManagedUser, keys: string[]) {
-  const record = user as ManagedUser & Record<string, unknown>;
-  return keys.map((key) => record[key]).find((value) => value !== undefined && value !== null && value !== "");
-}
-
-function getUserName(user: ManagedUser) {
-  const value = getUserField(user, ["name", "fullName", "displayName"]);
-  return typeof value === "string" ? value : user.userUuid;
-}
-
-function getUserDepartment(user: ManagedUser) {
-  const value = getUserField(user, ["department", "departmentName"]);
-  if (typeof value === "string") return value;
-  if (value && typeof value === "object") {
-    const name = (value as { name?: unknown }).name;
-    if (typeof name === "string") return name;
-  }
-  return "—";
-}
-
-function getUserBatch(user: ManagedUser) {
-  const value = getUserField(user, ["batch", "batchYear", "graduationYear", "semester"]);
-  return value === undefined ? "—" : String(value);
-}
-
-function getUserRegistrationNumber(user: ManagedUser) {
-  const value = getUserField(user, ["registrationNumber", "registrationNo", "registerNumber"]);
-  return typeof value === "string" || typeof value === "number" ? String(value) : "—";
+function getBatchLabel(user: ManagedUser) {
+  const student = user.student;
+  if (!student || (student.batch === null && student.semester === null)) return "—";
+  if (student.semester === null) return String(student.batch);
+  if (student.batch === null) return `Sem ${student.semester}`;
+  return `${student.batch} · Sem ${student.semester}`;
 }
 
 function statusLabel(status?: string) {
@@ -168,16 +150,6 @@ function StatusBadge({ status }: { status?: string }) {
   );
 }
 
-function LoadingRow({ colSpan }: { colSpan: number }) {
-  return (
-    <tr>
-      <td colSpan={colSpan} className="p-10 text-center text-xs text-slate-400">
-        <span className="inline-flex items-center gap-2"><LoaderCircle size={15} className="animate-spin" /> Loading users from server...</span>
-      </td>
-    </tr>
-  );
-}
-
 function ActionButtons({ onDelete, disabled }: { onDelete: () => void; disabled: boolean }) {
   return (
     <div className="flex items-center justify-center gap-1">
@@ -205,56 +177,59 @@ function FormError({ message }: { message: string }) {
 
 export function UserManagement() {
   const { role } = useUserRole();
-  const usersQuery = useGetUsersQuery(undefined, { skip: role !== "admin" });
+  const [activeTab, setActiveTab] = useState<UserRoleTab>("STUDENT");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [batchFilter, setBatchFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Search waits until typing stops.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setCurrentPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const isStudentTab = activeTab === "STUDENT";
+  const params: UserListParams = {
+    role: activeTab,
+    ...(search ? { search } : {}),
+    ...(statusFilter ? { status: statusFilter as NonNullable<UserListParams["status"]> } : {}),
+    ...(isStudentTab && departmentFilter ? { departmentId: departmentFilter } : {}),
+    ...(isStudentTab && batchFilter ? { batch: Number(batchFilter) } : {}),
+  };
+  const usersQuery = useGetUsersQuery({ ...params, page: currentPage, pageSize: PAGE_SIZE }, { skip: role !== "admin" });
+  const [fetchUsers] = useLazyGetUsersQuery();
   const [createUser, { isLoading: isCreatingUser }] = useCreateUserMutation();
   const [deactivateUser, { isLoading: isDeletingUser }] = useDeactivateUserMutation();
 
-  const users = usersQuery.data ?? EMPTY_USERS;
-  const [activeTab, setActiveTab] = useState<UserRoleTab>("STUDENT");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [departmentFilter, setDepartmentFilter] = useState("All Departments");
-  const [batchFilter, setBatchFilter] = useState("All Batches");
-  const [statusFilter, setStatusFilter] = useState<UserStatusFilter>("ALL");
   const [modalOpen, setModalOpen] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
   const [userRole, setUserRole] = useState<FormRole>("STUDENT");
   const [showPassword, setShowPassword] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
   const [userToDelete, setUserToDelete] = useState<ManagedUser | null>(null);
-  const pageSize = 10;
+  const [exporting, setExporting] = useState(false);
 
-  const countByRole = (userRoleValue: string) => users.filter((user) => user.role.toUpperCase() === userRoleValue).length;
-  const departmentOptions = useMemo(() => {
-    const values = users.map(getUserDepartment).filter((value) => value !== "—");
-    return ["All Departments", ...Array.from(new Set(values)).sort()];
-  }, [users]);
+  const data = usersQuery.data;
+  const summary = data?.summary;
+  const pagination = data?.pagination;
+  const totalPages = Math.max(1, pagination?.totalPages ?? 1);
+  const hasFilters = Boolean(search || statusFilter || departmentFilter || batchFilter);
 
-  const batchOptions = useMemo(() => {
-    const values = users.map(getUserBatch).filter((value) => value !== "—");
-    return ["All Batches", ...Array.from(new Set(values)).sort()];
-  }, [users]);
-
-  const filteredUsers = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return users.filter((user) => {
-      const name = getUserName(user);
-      const matchesRole = user.role.toUpperCase() === activeTab;
-      const matchesSearch = !query || [name, user.email, getUserRegistrationNumber(user), user.userUuid].some((value) => value.toLowerCase().includes(query));
-      const matchesDepartment = departmentFilter === "All Departments" || getUserDepartment(user) === departmentFilter;
-      const matchesBatch = batchFilter === "All Batches" || getUserBatch(user) === batchFilter;
-      const matchesStatus = statusFilter === "ALL" || user.status.toUpperCase() === statusFilter;
-      return matchesRole && matchesSearch && matchesDepartment && matchesBatch && matchesStatus;
-    });
-  }, [activeTab, batchFilter, departmentFilter, searchQuery, statusFilter, users]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedUsers = useMemo(
-    () => filteredUsers.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filteredUsers, safePage],
-  );
+  const resetFilters = () => {
+    setSearchInput("");
+    setSearch("");
+    setDepartmentFilter("");
+    setBatchFilter("");
+    setStatusFilter("");
+    setCurrentPage(1);
+  };
 
   const closeModal = () => {
     setModalOpen(false);
@@ -291,25 +266,43 @@ export function UserManagement() {
     }
   };
 
-  const handleExport = () => {
-    const rows = filteredUsers.map((user) => [
-      getUserName(user),
-      user.email,
-      getUserRegistrationNumber(user),
-      getUserDepartment(user),
-      getUserBatch(user),
-      statusLabel(user.status),
-      formatDate(user.createdAt),
-    ]);
-    const header = ["Name", "Email", "Registration No.", "Department", "Batch / Semester", "Status", "Created On"];
-    const csv = [header, ...rows].map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "lumina-users.csv";
-    link.click();
-    URL.revokeObjectURL(url);
+  // Export: every user matching the current tab, search and filters (all pages).
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const users: ManagedUser[] = [];
+      for (let next = 1, pages = 1; next <= pages; next += 1) {
+        const result = await fetchUsers({ ...params, page: next, pageSize: 100 }).unwrap();
+        users.push(...result.data);
+        pages = result.pagination.totalPages;
+      }
+      const header = ["Name", "Email", "Role", "Registration No.", "Department", "Batch / Semester", "Status", "Created On"];
+      const rows = users.map((user) => [
+        user.name ?? "",
+        user.email,
+        user.role,
+        user.student?.registrationNumber ?? "",
+        user.student?.department?.name ?? "",
+        getBatchLabel(user) === "—" ? "" : getBatchLabel(user),
+        statusLabel(user.status),
+        formatDate(user.createdAt),
+      ]);
+      const csv = [header, ...rows].map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `lumina-${activeTab.toLowerCase()}-users.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(getApiErrorMessage(error));
+    } finally {
+      setExporting(false);
+    }
   };
+
+  const first = pagination && pagination.total > 0 ? (pagination.page - 1) * pagination.pageSize + 1 : 0;
+  const last = pagination ? Math.min(pagination.page * pagination.pageSize, pagination.total) : 0;
 
   return (
     <div className="w-full space-y-4 text-slate-800">
@@ -324,37 +317,32 @@ export function UserManagement() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Students" value={countByRole("STUDENT")} icon={Users} tone="cyan" />
-        <StatCard label="Placement Officers" value={countByRole("PLACEMENT_OFFICER")} icon={BriefcaseBusiness} tone="violet" />
-        <StatCard label="Admins" value={countByRole("ADMIN")} icon={ShieldCheck} tone="blue" />
-        <StatCard label="Total Users" value={users.length} icon={UserCheck} tone="emerald" />
+        <StatCard label="Students" value={summary?.students} icon={Users} tone="cyan" />
+        <StatCard label="Placement Officers" value={summary?.placementOfficers} icon={BriefcaseBusiness} tone="violet" />
+        <StatCard label="Admins" value={summary?.admins} icon={ShieldCheck} tone="blue" />
+        <StatCard label="Total Users" value={summary?.total} icon={UserCheck} tone="emerald" />
       </div>
 
       <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 pb-3 pt-4">
           <div className="flex items-center gap-6 overflow-x-auto">
-            {roleTabs.map((tab) => {
-              const count = countByRole(tab.key);
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.key);
-                    setSearchQuery("");
-                    setStatusFilter("ALL");
-                    setCurrentPage(1);
-                    if (tab.key !== "STUDENT") {
-                      setDepartmentFilter("All Departments");
-                      setBatchFilter("All Batches");
-                    }
-                  }}
-                  className={`whitespace-nowrap border-b-2 pb-2 text-xs font-bold transition ${activeTab === tab.key ? "border-cyan-500 text-cyan-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}
-                >
-                  {tab.label} ({count})
-                </button>
-              );
-            })}
+            {roleTabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  setCurrentPage(1);
+                  if (tab.key !== "STUDENT") {
+                    setDepartmentFilter("");
+                    setBatchFilter("");
+                  }
+                }}
+                className={`whitespace-nowrap border-b-2 pb-2 text-xs font-bold transition ${activeTab === tab.key ? "border-cyan-500 text-cyan-600" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+              >
+                {tab.label} ({summary ? summary[tab.summaryKey] : "—"})
+              </button>
+            ))}
           </div>
 
           <button type="button" onClick={() => setModalOpen(true)} className="flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600">
@@ -367,52 +355,79 @@ export function UserManagement() {
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="search"
-              value={searchQuery}
-              onChange={(event) => {
-                setSearchQuery(event.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search by name, email, or registration number..."
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder={isStudentTab ? "Search by name, email, or registration number..." : "Search by email..."}
               className="h-9 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-xs text-gray-700 outline-none placeholder:text-gray-400 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-100"
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {activeTab === "STUDENT" && (
+            {isStudentTab && (
               <>
-                <FilterSelect label="Department" value={departmentFilter} options={departmentOptions} onChange={(value) => { setDepartmentFilter(value); setCurrentPage(1); }} />
-                <FilterSelect label="Batch" value={batchFilter} options={batchOptions} onChange={(value) => { setBatchFilter(value); setCurrentPage(1); }} />
+                <FilterSelect
+                  label="Department"
+                  allLabel="All Departments"
+                  value={departmentFilter}
+                  options={data?.filters.departments ?? []}
+                  onChange={(value) => { setDepartmentFilter(value); setCurrentPage(1); }}
+                />
+                <FilterSelect
+                  label="Batch"
+                  allLabel="All Batches"
+                  value={batchFilter}
+                  options={(data?.filters.batches ?? []).map((option) => ({ value: String(option.value), label: option.label }))}
+                  onChange={(value) => { setBatchFilter(value); setCurrentPage(1); }}
+                />
               </>
             )}
-            <FilterSelect label="Status" value={statusFilter === "ALL" ? "All Status" : statusFilter} options={["All Status", "ACTIVE", "INACTIVE"]} onChange={(value) => { setStatusFilter(value === "All Status" ? "ALL" : value as UserStatusFilter); setCurrentPage(1); }} />
-            <button type="button" onClick={() => setCurrentPage(1)} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50">
-              <Filter size={14} /> Filter
+            <FilterSelect
+              label="Status"
+              allLabel="All Status"
+              value={statusFilter}
+              options={data?.filters.statuses ?? []}
+              onChange={(value) => { setStatusFilter(value); setCurrentPage(1); }}
+            />
+            <button type="button" onClick={resetFilters} disabled={!hasFilters} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
+              <RotateCcw size={14} /> Reset
             </button>
-            <button type="button" onClick={handleExport} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50">
-              <Download size={14} /> Export
+            <button type="button" onClick={() => void handleExport()} disabled={exporting || !pagination || pagination.total === 0} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
+              {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />} Export
             </button>
           </div>
         </div>
 
         {usersQuery.error ? (
-          <div className="flex flex-col items-center gap-2 p-10 text-center">
-            <p className="text-sm font-semibold text-rose-600">Unable to load users.</p>
-            <p className="max-w-md text-xs text-slate-500">{getApiErrorMessage(usersQuery.error)}</p>
-            <button type="button" onClick={() => void usersQuery.refetch()} className="mt-2 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600">Try again</button>
-          </div>
+          <ErrorState
+            title="Couldn't load users"
+            message={getApiErrorMessage(usersQuery.error)}
+            onRetry={() => void usersQuery.refetch()}
+            retrying={usersQuery.isFetching}
+          />
         ) : (
-          <UserTable users={paginatedUsers} isLoading={usersQuery.isLoading} isStudentTab={activeTab === "STUDENT"} onDelete={setUserToDelete} />
+          <div className={`transition-opacity ${usersQuery.isFetching && !usersQuery.isLoading ? "opacity-60" : ""}`}>
+            <UserTable
+              users={data?.data ?? []}
+              rowOffset={first > 0 ? first - 1 : 0}
+              isLoading={usersQuery.isLoading}
+              isStudentTab={isStudentTab}
+              hasFilters={hasFilters}
+              onDelete={setUserToDelete}
+            />
+          </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 p-4 text-xs text-gray-500">
           <span>
-            Showing {filteredUsers.length === 0 ? 0 : (safePage - 1) * pageSize + 1} to {Math.min(safePage * pageSize, filteredUsers.length)} of {filteredUsers.length} user{filteredUsers.length === 1 ? "" : "s"}
+            Showing {first} to {last} of {pagination?.total ?? 0} user{pagination?.total === 1 ? "" : "s"}
           </span>
           <div className="flex items-center gap-1.5">
-            <button type="button" aria-label="Previous page" disabled={safePage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={15} /></button>
-            {Array.from({ length: Math.max(3, totalPages) }, (_, index) => index + 1).map((page) => (
-              <button key={page} type="button" disabled={page > totalPages} onClick={() => setCurrentPage(page)} className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-semibold ${safePage === page ? "border-cyan-400 bg-cyan-50 text-cyan-600" : "border-gray-200 text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"}`}>{page}</button>
-            ))}
-            <button type="button" aria-label="Next page" disabled={safePage === totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight size={15} /></button>
+            <button type="button" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={15} /></button>
+            {Array.from({ length: totalPages }, (_, index) => index + 1)
+              .filter((page) => page === 1 || page === totalPages || Math.abs(page - currentPage) <= 1)
+              .map((page) => (
+                <button key={page} type="button" onClick={() => setCurrentPage(page)} className={`flex h-8 min-w-8 items-center justify-center rounded-lg border px-1.5 text-xs font-semibold ${currentPage === page ? "border-cyan-400 bg-cyan-50 text-cyan-600" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}>{page}</button>
+              ))}
+            <button type="button" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight size={15} /></button>
           </div>
           <span className="text-[11px] text-slate-400">Live data from Lumina API</span>
         </div>
@@ -463,7 +478,7 @@ export function UserManagement() {
   );
 }
 
-function StatCard({ label, value, icon: Icon, tone }: { label: string; value: number; icon: typeof Users; tone: "cyan" | "violet" | "blue" | "emerald" }) {
+function StatCard({ label, value, icon: Icon, tone }: { label: string; value: number | undefined; icon: typeof Users; tone: "cyan" | "violet" | "blue" | "emerald" }) {
   const tones = {
     cyan: "bg-cyan-50 text-cyan-600",
     violet: "bg-violet-50 text-violet-600",
@@ -475,26 +490,40 @@ function StatCard({ label, value, icon: Icon, tone }: { label: string; value: nu
     <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div>
         <p className="text-xs font-medium text-gray-500">{label}</p>
-        <p className="mt-1 text-xl font-bold text-gray-900">{value}</p>
+        <p className="mt-1 text-xl font-bold text-gray-900">{value === undefined ? "—" : value.toLocaleString("en-IN")}</p>
       </div>
       <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${tones[tone]}`}><Icon size={20} /></div>
     </div>
   );
 }
 
-function FilterSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
+function FilterSelect({ label, allLabel, value, options, onChange }: {
+  label: string;
+  allLabel: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
   return (
     <label className="relative">
       <span className="sr-only">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)} className="h-9 min-w-[132px] appearance-none rounded-lg border border-gray-200 bg-white px-3 pr-8 text-xs font-medium text-gray-600 outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-100">
-        {options.map((option) => <option key={option} value={option}>{option === "ACTIVE" ? "Active" : option === "INACTIVE" ? "Inactive" : option}</option>)}
+        <option value="">{allLabel}</option>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
       <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-gray-400">⌄</span>
     </label>
   );
 }
 
-function UserTable({ users, isLoading, isStudentTab, onDelete }: { users: ManagedUser[]; isLoading: boolean; isStudentTab: boolean; onDelete: (user: ManagedUser) => void }) {
+function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, onDelete }: {
+  users: ManagedUser[];
+  rowOffset: number;
+  isLoading: boolean;
+  isStudentTab: boolean;
+  hasFilters: boolean;
+  onDelete: (user: ManagedUser) => void;
+}) {
   const columnCount = isStudentTab ? 9 : 6;
 
   return (
@@ -514,21 +543,35 @@ function UserTable({ users, isLoading, isStudentTab, onDelete }: { users: Manage
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
-          {isLoading ? <LoadingRow colSpan={columnCount} /> : users.length === 0 ? (
-            <tr><td colSpan={columnCount} className="p-10 text-center text-xs text-slate-400">No users found.</td></tr>
+          {isLoading ? (
+            <tr><td colSpan={columnCount}><LoadingState label="Loading users..." /></td></tr>
+          ) : users.length === 0 ? (
+            <tr>
+              <td colSpan={columnCount}>
+                <EmptyState
+                  icon={UserX}
+                  title="No users found"
+                  description={hasFilters ? "Try a different search or filter." : "Create a new user to get started."}
+                />
+              </td>
+            </tr>
           ) : users.map((user, index) => (
             <tr key={user.userUuid} className="hover:bg-gray-50/70">
-              <td className="p-3 pl-5 font-medium text-gray-400">{index + 1}</td>
+              <td className="p-3 pl-5 font-medium text-gray-400">{rowOffset + index + 1}</td>
               <td className="p-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-100 text-[10px] font-bold text-cyan-700">{getInitials(getUserName(user))}</span>
-                  <span className="font-semibold text-gray-900">{getUserName(user)}</span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-100 text-[10px] font-bold text-cyan-700">{getInitials(user)}</span>
+                  {user.name ? (
+                    <span className="font-semibold text-gray-900">{user.name}</span>
+                  ) : (
+                    <span className="italic text-gray-400">Name not set</span>
+                  )}
                 </div>
               </td>
               <td className="p-3 text-gray-500">{user.email}</td>
-              {isStudentTab && <td className="p-3">{getUserRegistrationNumber(user)}</td>}
-              {isStudentTab && <td className="p-3">{getUserDepartment(user)}</td>}
-              {isStudentTab && <td className="p-3">{getUserBatch(user)}</td>}
+              {isStudentTab && <td className="p-3">{user.student?.registrationNumber ?? "—"}</td>}
+              {isStudentTab && <td className="p-3">{user.student?.department?.name ?? "—"}</td>}
+              {isStudentTab && <td className="p-3">{getBatchLabel(user)}</td>}
               <td className="p-3"><StatusBadge status={user.status} /></td>
               <td className="p-3 text-gray-500">{formatDate(user.createdAt)}</td>
               <td className="p-3 text-center"><ActionButtons onDelete={() => onDelete(user)} disabled={user.status.toUpperCase() === "INACTIVE"} /></td>

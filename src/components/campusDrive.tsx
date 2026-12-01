@@ -13,9 +13,12 @@ import {
   Trash2,
   TrendingUp,
   Users,
+  CalendarX,
 } from "lucide-react";
+import { EmptyState, ErrorState, LoadingState } from "./feedback/DataStates";
+import { getErrorMessage } from "./feedback/errorMessage";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "material-react-toastify";
 import {
   type CompanyRecord,
@@ -188,9 +191,11 @@ function getDateParams(filter: string) {
 
 export const CampusDrive = () => {
   const navigate = useNavigate();
+  // Reports "View All" opens this page with ?companyId= to show one company's drives.
+  const [searchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
-  const [companyFilter, setCompanyFilter] = useState("All");
+  const [companyFilter, setCompanyFilter] = useState(searchParams.get("companyId") ?? "All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [jobTypeFilter, setJobTypeFilter] = useState("All");
   const [dateFilter, setDateFilter] = useState("All");
@@ -328,7 +333,9 @@ export const CampusDrive = () => {
           onRetry={refetch}
           onOpen={(drive) => {
             const id = getDriveId(drive);
-            if (id) navigate(`/campusdrive/${id}`);
+            // Each row is one job role; open the details on that role.
+            const roleId = drive.roles?.[0]?.id;
+            if (id) navigate(`/campusdrive/${id}${roleId ? `?roleId=${roleId}` : ""}`);
           }}
           onEdit={(drive) => {
             const id = getDriveId(drive);
@@ -428,14 +435,23 @@ function DriveTable({
       </div>
 
       {isLoading ? (
-        <div className="px-4 py-12 text-center text-sm text-slate-500">Loading campus drives...</div>
+        <LoadingState label="Loading campus drives..." />
       ) : error ? (
-        <div className="px-4 py-12 text-center">
-          <p className="text-sm font-semibold text-rose-600">Unable to load campus drives.</p>
-          <button type="button" onClick={onRetry} className="mt-3 rounded-md bg-cyan-500 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600">Try again</button>
-        </div>
+        <ErrorState
+          title="Couldn't load campus drives"
+          message={getErrorMessage(
+            error,
+            "Something went wrong while fetching drives. Check your connection and try again.",
+          )}
+          onRetry={onRetry}
+          retrying={isFetching}
+        />
       ) : drives.length === 0 ? (
-        <div className="px-4 py-12 text-center text-sm text-slate-500">No campus drives found.</div>
+        <EmptyState
+          icon={CalendarX}
+          title="No campus drives found"
+          description="Try changing the filters, or create a new drive to get started."
+        />
       ) : (
         <div className="w-full overflow-x-auto max-h-[520px]">
           <table className="w-full min-w-[950px] border-collapse sm:min-w-[1100px]">

@@ -1,4 +1,9 @@
-import { type ApplicationRecord, type ApplicationStatusValue, useGetApplicationsQuery } from "../../../redux/api";
+import {
+  type ApplicationRecord,
+  type ApplicationStatusValue,
+  type ApplicationStudentSummary,
+  useGetApplicationsQuery,
+} from "../../../redux/api";
 import { getApiErrorMessage } from "../../formHelpers";
 import { formatCtc, formatDate, formatJobType, getLogoText } from "../jobs/jobHelpers";
 import { ProfileLoadError, ProfileLoading } from "../profile/ProfileStatus";
@@ -74,12 +79,27 @@ export function StudentApplications() {
       emptyTitle="Complete your profile to apply for jobs"
       emptyDescription="Add your details to see the jobs you are eligible for. Your applications will appear here."
     >
-      {(studentId) => <ApplicationsList studentId={studentId} />}
+      {(studentId) => <ApplicationsList studentId={studentId} audience="student" />}
     </RequireStudentRecord>
   );
 }
 
-function ApplicationsList({ studentId }: { studentId: string }) {
+/**
+ * The applications list: summary cards, status tabs, search, table and paging, all from
+ * GET /api/applications. Used by the student's own "My Applications" page
+ * (audience "student") and by admins / placement officers viewing one student's
+ * applications (audience "officer"), where `renderHeader` shows the student's details.
+ */
+export function ApplicationsList({
+  studentId,
+  audience,
+  renderHeader,
+}: {
+  studentId: string;
+  audience: "student" | "officer";
+  renderHeader?: (student: ApplicationStudentSummary) => React.ReactNode;
+}) {
+  const isOfficer = audience === "officer";
   const navigate = useNavigate();
   // Status and search live in the URL so coming back to this page keeps the same filters.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -103,10 +123,22 @@ function ApplicationsList({ studentId }: { studentId: string }) {
     { refetchOnMountOrArgChange: true },
   );
 
+  // Each update starts from the filters in the browser's URL at the moment it runs.
+  // `searchParams` (and React Router's updater argument) can be a copy from an earlier
+  // render, which would let a delayed search undo a tab click or "Clear" made meanwhile.
   const applyFilters = (status: ApplicationStatusValue | null, nextSearch: string) => {
-    const params = new URLSearchParams(searchParams);
+    const params = new URLSearchParams(window.location.search);
     if (status) params.set("status", status);
     else params.delete("status");
+    if (nextSearch) params.set("search", nextSearch);
+    else params.delete("search");
+    setSearchParams(params, { replace: true });
+    setPage(1);
+  };
+
+  // The search box changes only the search; the selected tab stays as it is.
+  const applySearch = (nextSearch: string) => {
+    const params = new URLSearchParams(window.location.search);
     if (nextSearch) params.set("search", nextSearch);
     else params.delete("search");
     setSearchParams(params, { replace: true });
@@ -116,7 +148,7 @@ function ApplicationsList({ studentId }: { studentId: string }) {
   const handleSearchChange = (value: string) => {
     setSearchInput(value);
     clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => applyFilters(activeStatus, value.trim()), SEARCH_DELAY_MS);
+    searchTimerRef.current = setTimeout(() => applySearch(value.trim()), SEARCH_DELAY_MS);
   };
 
   const clearFilters = () => {
@@ -127,18 +159,37 @@ function ApplicationsList({ studentId }: { studentId: string }) {
 
   if (isLoading) return <ProfileLoading label="Loading applications..." />;
   if (error) {
-    return <ProfileLoadError message={getApiErrorMessage(error, "Unable to load your applications.")} onRetry={() => void refetch()} />;
+    return (
+      <ProfileLoadError
+        message={getApiErrorMessage(
+          error,
+          isOfficer ? "Unable to load this student's applications." : "Unable to load your applications.",
+        )}
+        onRetry={() => void refetch()}
+      />
+    );
   }
 
+  const header = data?.student && renderHeader ? renderHeader(data.student) : null;
   const counts = data?.statusCounts;
   if (counts && counts.ALL === 0) {
     return (
-      <EmptyState
-        title="You haven't applied for any jobs yet"
-        description="Browse the jobs you are eligible for and apply. Your applications and their status will appear here."
-        actionLabel="Browse Jobs"
-        onAction={() => navigate("/jobs")}
-      />
+      <div className="space-y-4">
+        {header}
+        {isOfficer ? (
+          <EmptyState
+            title="No applications yet"
+            description="This student hasn't applied for any jobs yet. Their applications and status will appear here."
+          />
+        ) : (
+          <EmptyState
+            title="You haven't applied for any jobs yet"
+            description="Browse the jobs you are eligible for and apply. Your applications and their status will appear here."
+            actionLabel="Browse Jobs"
+            onAction={() => navigate("/jobs")}
+          />
+        )}
+      </div>
     );
   }
 
@@ -146,10 +197,12 @@ function ApplicationsList({ studentId }: { studentId: string }) {
   const rows = records.map(toApplicationRow);
   const hasFilters = Boolean(activeStatus || search);
 
-  // There is no single-application API yet, so "View Details" opens the job.
+  // There is no single-application API yet, so "View Details" opens the job for a
+  // student and the campus drive for an officer.
   const openApplication = (applicationId: string) => {
     const record = records.find((item) => item.id === applicationId);
-    if (record) navigate(`/jobs/${record.job.id}`);
+    if (!record) return;
+    navigate(isOfficer ? `/campusdrive/${record.job.drive.id}` : `/jobs/${record.job.id}`);
   };
 
   const summaryCards = [
@@ -164,6 +217,7 @@ function ApplicationsList({ studentId }: { studentId: string }) {
 
   return (
     <div className="space-y-4 pb-5 text-slate-800">
+      {header}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
         {summaryCards.map((summary) => {
           const Icon = summary.icon;

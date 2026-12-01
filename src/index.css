@@ -1,5 +1,36 @@
  @import "tailwindcss";
 
+/* "AI out of service" brain: a faulty-bulb flicker, a fading signal ring and a dozing tilt. */
+@theme {
+  --animate-ai-flicker: ai-flicker 3.6s ease-in-out infinite;
+  --animate-ai-signal: ai-signal 2.8s ease-out infinite;
+  --animate-ai-doze: ai-doze 4.8s ease-in-out infinite;
+  --animate-ai-zzz: ai-zzz 3.2s ease-in-out infinite;
+
+  @keyframes ai-flicker {
+    0%, 100% { opacity: 0.9; }
+    6% { opacity: 0.3; }
+    8% { opacity: 0.85; }
+    10% { opacity: 0.25; }
+    13%, 58% { opacity: 0.9; }
+    60% { opacity: 0.45; }
+    63% { opacity: 0.9; }
+  }
+  @keyframes ai-signal {
+    0% { transform: scale(0.8); opacity: 0.55; }
+    80%, 100% { transform: scale(1.45); opacity: 0; }
+  }
+  @keyframes ai-doze {
+    0%, 100% { transform: rotate(0deg) translateY(0); }
+    50% { transform: rotate(-7deg) translateY(1px); }
+  }
+  @keyframes ai-zzz {
+    0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
+    25% { opacity: 1; }
+    100% { transform: translate(6px, -10px) scale(1.05); opacity: 0; }
+  }
+}
+
 /* Single-scroll app shell: window never scrolls, only the
    page-content container in Home scrolls. This removes the
    outer scrollbar (and the empty white space below it) while

@@ -57,6 +57,57 @@ export type ManagedUser = {
   status: ApiStatus;
   createdAt?: string;
   updatedAt?: string;
+  /** The student's name; null for users without a student record or name. */
+  name?: string | null;
+  student?: {
+    id: string;
+    name: string | null;
+    registrationNumber: string;
+    batch: number | null;
+    semester: number | null;
+    department: { id: string; name: string } | null;
+  } | null;
+};
+
+export type UserListParams = {
+  role?: "STUDENT" | "PLACEMENT_OFFICER" | "ADMIN" | "RECRUITER";
+  status?: "ACTIVE" | "INACTIVE";
+  search?: string;
+  departmentId?: string;
+  batch?: number;
+  page?: number;
+  pageSize?: number;
+};
+
+/** GET /api/users: the Actions screen. */
+export type UserListResponse = {
+  summary: { students: number; placementOfficers: number; admins: number; recruiters: number; total: number };
+  filters: {
+    departments: { value: string; label: string }[];
+    batches: { value: number; label: string }[];
+    statuses: { value: "ACTIVE" | "INACTIVE"; label: string }[];
+  };
+  data: ManagedUser[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+export type StudentPlacementStatus = {
+  status?: string;
+  label?: string;
+  message?: string;
+  offers?: number;
+  offerDetails?: unknown[];
+};
+
+export type StudentResumeInfo = {
+  uploaded?: boolean;
+  label?: string;
+  id?: string | null;
+  url?: string | null;
+  fileName?: string | null;
+  fileSize?: number | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 };
 
 export type StudentRecord = {
@@ -76,10 +127,11 @@ export type StudentRecord = {
   semester?: string | number;
   cgpa?: string | number;
   backlogs?: string | number;
-  skills?: string[] | { name?: string; skill?: string }[];
-  placementStatus?: string;
-  drives?: string | number;
-  resume?: string | boolean;
+  /** Skill names, or "No skills added" from GET /api/students when there are none. */
+  skills?: string[] | { name?: string; skill?: string }[] | string;
+  placementStatus?: string | StudentPlacementStatus;
+  drives?: string | number | { applied?: number; applications?: number };
+  resume?: string | boolean | StudentResumeInfo;
   resumeUrl?: string | null;
   profile?: string | number;
   profileCompletion?: string | number;
@@ -90,6 +142,132 @@ export type StudentRecord = {
     name?: string;
     fullName?: string;
     email?: string;
+  };
+};
+
+/** Query parameters for GET /api/students. Leave a field out for "All". */
+export type StudentListFilters = {
+  departmentId?: string;
+  batch?: number;
+  cgpaMin?: number;
+  cgpaMax?: number;
+  placementStatus?: "PLACED" | "NOT_PLACED" | "NOT_ELIGIBLE";
+  backlogsMin?: number;
+  backlogsMax?: number;
+  search?: string;
+};
+
+export type StudentFilterOptions = {
+  departments: { id: string; name: string }[];
+  batches: { value: number; label: string }[];
+  cgpaRanges: { value: string; label: string; cgpaMin: number | null; cgpaMax: number | null }[];
+  placementStatuses: { value: NonNullable<StudentListFilters["placementStatus"]>; label: string }[];
+  backlogs: { value: string; label: string; backlogsMin: number | null; backlogsMax: number | null }[];
+};
+
+export type StudentAttentionKey =
+  | "LOW_CGPA"
+  | "ACTIVE_BACKLOGS"
+  | "NO_RESUME"
+  | "INCOMPLETE_PROFILE"
+  | "NO_DRIVE_APPLICATIONS";
+
+/** GET /api/students/insights: campus-wide numbers for the admin Students screen. */
+export type StudentInsights = {
+  totalStudents: number;
+  departmentWiseEligible: {
+    totalEligible: number;
+    departments: {
+      id: string | null;
+      name: string;
+      status: ApiStatus | null;
+      eligible: number;
+      percentage: number;
+    }[];
+  };
+  needAttention: {
+    key: StudentAttentionKey;
+    title: string;
+    description: string;
+    count: number;
+  }[];
+};
+
+export type PlacementTrendPoint = {
+  year: number;
+  label: string;
+  students: number;
+  eligibleStudents: number;
+  studentsPlaced: number;
+  placementRate: number;
+  avgCtcLpa: number | null;
+  highestCtcLpa: number | null;
+  companies: number;
+};
+
+export type PlacementTrendMetricKey =
+  | "placementRate"
+  | "avgCtcLpa"
+  | "highestCtcLpa"
+  | "companies"
+  | "studentsPlaced";
+
+/** One line of the Placement Trend chart and its summary box, with display text ready to show. */
+export type PlacementTrendMetric = {
+  key: PlacementTrendMetricKey;
+  label: string;
+  color: string;
+  latest: number | null;
+  latestLabel: string;
+  first: number | null;
+  /** The year `first` and `change` compare against: the earliest year with a value. */
+  firstYear: number;
+  change: number | null;
+  changeLabel: string;
+  direction: "up" | "down" | "flat" | "none";
+  series: { year: number; value: number | null; label: string }[];
+};
+
+export type AdminDashboardCardKey =
+  | "TOTAL_STUDENTS"
+  | "PLACEMENT_ELIGIBLE"
+  | "STUDENTS_PLACED"
+  | "PLACEMENT_PERCENTAGE"
+  | "AVG_CTC"
+  | "HIGHEST_CTC"
+  | "DRIVES_CONDUCTED";
+
+/** GET /api/admin/dashboard: stat cards and Placement Trend for admins and placement officers. */
+export type AdminDashboard = {
+  stats: {
+    totalStudents: { count: number };
+    placementEligible: { count: number; percentageOfTotal: number };
+    studentsPlaced: { count: number; placementRate: number };
+    placementPercentage: { value: number };
+    /** Average CTC offered by the job roles of drives in the system (draft/cancelled drives left out). */
+    avgCtc: { amount: number | null; lpa: number | null; rolesCounted: number; drivesCounted: number; rolesWithoutCtc: number };
+    /** Highest CTC offered by a job role of a drive in the system. */
+    highestCtc: { amount: number | null; lpa: number | null; company: string | null; jobRole: string | null; driveId: string | null };
+    drivesConducted: { count: number; academicYear: { label: string; from: string; to: string } };
+    /** The stat cards in display order, with their text ready to show. */
+    cards: {
+      key: AdminDashboardCardKey;
+      title: string;
+      value: string;
+      description: string;
+      link: string | null;
+    }[];
+  };
+  placementTrend: {
+    title: string;
+    subtitle: string;
+    rangeLabel: string;
+    fromYear: number;
+    toYear: number;
+    hasData: boolean;
+    emptyState: { title: string; description: string };
+    points: PlacementTrendPoint[];
+    metrics: PlacementTrendMetric[];
   };
 };
 
@@ -387,6 +565,443 @@ export type JobDetailRecord = JobRecord & {
   };
 };
 
+/** One department row (or the totals row) of the drive details tables. Rates are percentages, or null when the base is 0. */
+export type DriveDepartmentRow = {
+  department: { id: string | null; name: string };
+  eligible: number;
+  applied: number;
+  notApplied: number;
+  shortlisted: number;
+  interviewInProgress: number;
+  selected: number;
+  rejected: number;
+  eligibleShare: number | null;
+  appliedRate: number | null;
+  notAppliedRate: number | null;
+  shortlistedRate: number | null;
+  interviewInProgressRate: number | null;
+  selectedRate: number | null;
+  rejectedRate: number | null;
+};
+
+/** GET /api/drives/:id/overview: the drive details screen for one job role. */
+export type DriveOverview = {
+  driveId: string;
+  roleId: string;
+  roles: { id: string; jobRole: string; ctcPackage: string }[];
+  header: {
+    title: string;
+    status: DriveStatus;
+    statusLabel: string;
+    company: { id: string; name: string; location: string | null; website: string | null };
+    driveDate: string | null;
+    driveDateLabel: string;
+    driveTime: string | null;
+    venue: string | null;
+    ctcPackage: string;
+  };
+  schedule: { label: string; value: string }[];
+  selectionProcess: { round: number; process: string; title: string }[];
+  funnel: {
+    key: string;
+    label: string;
+    count: number;
+    percentage: number | null;
+    percentageLabel: string;
+    round?: number;
+    process?: string;
+  }[];
+  statusBreakdown: {
+    title: string;
+    total: number;
+    totalLabel: string;
+    segments: { key: string; label: string; color: string; count: number; percentage: number | null; percentageLabel: string }[];
+    withdrawn: number;
+  };
+  departments: { rows: DriveDepartmentRow[]; totals: DriveDepartmentRow };
+};
+
+export type DriveStudentGroup = "APPLIED" | "SHORTLISTED" | "INTERVIEW" | "SELECTED" | "REJECTED" | "NOT_APPLIED";
+
+export type DriveStudentRow = {
+  applicationId: string | null;
+  student: {
+    id: string;
+    name: string | null;
+    email: string;
+    registrationNumber: string;
+    department: { id: string | null; name: string };
+    batch: number | null;
+    cgpa: number | null;
+    backlogs: number | null;
+  };
+  /** False when the student applied but no longer meets the role's criteria. */
+  meetsCriteria: boolean;
+  status: ApplicationStatusValue | null;
+  statusLabel: string;
+  currentRound: number | null;
+  currentRoundLabel: string | null;
+  /** Why the application was rejected, when the API records one. */
+  rejectionReason?: string | null;
+  appliedAt: string | null;
+  updatedAt: string | null;
+};
+
+/** GET /api/drives/:id/students: one tab of the drive details student lists. */
+export type DriveStudentsResponse = {
+  driveId: string;
+  roleId: string;
+  group: DriveStudentGroup;
+  tabs: { key: DriveStudentGroup; label: string; count: number }[];
+  data: DriveStudentRow[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+export type UpdateApplicationRequest = {
+  applicationId: string;
+  status?: ApplicationStatusValue;
+  /** 1-based round of the role's selection process; null clears it. */
+  currentRound?: number | null;
+  /** Only with status REJECTED (or on an already rejected application); empty clears it. */
+  rejectionReason?: string | null;
+};
+
+/** GET /api/recommendations/filters: options for the Best Fit Recommendation filters. */
+export type RecommendationFilterOptions = {
+  drives: { value: string; label: string }[];
+  departments: { value: string; label: string }[];
+  batches: { value: number; label: string }[];
+  jobRoles: { value: string; label: string }[];
+};
+
+/** Query parameters for GET /api/recommendations. Leave a field out for "All". */
+export type RecommendationParams = {
+  driveId?: string;
+  departmentId?: string;
+  batch?: number;
+  jobRole?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type RecommendationMatchBandKey = "HIGH" | "MEDIUM" | "LOW";
+
+export type RecommendationRow = {
+  roleId: string;
+  driveId: string;
+  jobRole: string;
+  company: { id: string; name: string };
+  ctcPackage: string;
+  driveDate: string | null;
+  driveDateLabel: string;
+  driveTime: string | null;
+  venue: string | null;
+  status: "REGISTRATION_OPEN" | "REGISTRATION_CLOSED" | "DRAFT" | "COMPLETED";
+  statusLabel: string;
+  eligible: number;
+  averageFitScore: number | null;
+  match: { key: RecommendationMatchBandKey; label: string; color: string; count: number; percentage: number }[];
+  departments: { department: { id: string | null; name: string }; eligible: number; percentage: number }[];
+};
+
+/** GET /api/recommendations: the Best Fit Recommendation cards and table. */
+export type RecommendationResponse = {
+  cards: { key: string; title: string; value: number; caption: string }[];
+  matchBands: { key: RecommendationMatchBandKey; label: string; min: number; max: number; color: string }[];
+  fitWeights: { skills: number; cgpa: number; backlogs: number; readiness: number };
+  data: RecommendationRow[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+/** Header of the Drive Students screen: the drive and job role. */
+export type RecommendationRoleHeader = {
+  roleId: string;
+  driveId: string;
+  jobRole: string;
+  company: { id: string; name: string };
+  ctcPackage: string;
+  driveDate: string | null;
+  driveDateLabel: string;
+  driveTime: string | null;
+  venue: string | null;
+  status: RecommendationRow["status"] | "CANCELLED";
+  statusLabel: string;
+  skills: { id: string; name: string }[];
+};
+
+/** One ranked student of a role (GET /api/recommendations/roles/:roleId/students). */
+export type RecommendedStudent = {
+  rank: number;
+  studentId: string;
+  name: string | null;
+  registrationNumber: string;
+  email: string;
+  department: { id: string | null; name: string };
+  batch: number | null;
+  cgpa: number | null;
+  backlogs: number | null;
+  skills: { id: string; name: string; matched: boolean }[];
+  fitScore: number;
+  band: RecommendationMatchBandKey;
+  breakdown: { skills: number; cgpa: number; backlogs: number; readiness: number };
+  matchedSkills: number;
+  totalSkills: number;
+};
+
+export type RoleStudentsParams = {
+  roleId: string;
+  band?: RecommendationMatchBandKey;
+  search?: string;
+  /** A department id, or "NONE" for students without a department. */
+  departmentId?: string;
+  batch?: number;
+  page?: number;
+  pageSize?: number;
+};
+
+export type RoleStudentsResponse = {
+  role: RecommendationRoleHeader;
+  summary: { eligible: number; match: RecommendationRow["match"] };
+  matchBands: RecommendationResponse["matchBands"];
+  fitWeights: RecommendationResponse["fitWeights"];
+  filters: { departments: { value: string; label: string }[]; batches: { value: number; label: string }[] };
+  data: RecommendedStudent[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+/** GET /api/recommendations/roles/:roleId/students/:studentId: the View Details pop-up. */
+export type RoleStudentDetailResponse = {
+  role: RecommendationRoleHeader;
+  eligibleStudents: number;
+  student: RecommendedStudent & {
+    phone: string | null;
+    resume: { url: string; fileName: string | null } | null;
+    projects: { id: string; title: string; projectType: string; technologies: string[] }[];
+    internships: { id: string; title: string; companyName: string; startDate: string; endDate: string | null }[];
+    missingSkills: { id: string; name: string }[];
+    application: { id: string; status: ApplicationStatusValue; appliedAt: string } | null;
+  };
+};
+
+/** GET /api/reports/filters */
+export type ReportFilterOptions = {
+  departments: { value: string; label: string }[];
+  batches: { value: number; label: string }[];
+  /** The current year when it is a batch, otherwise the latest batch. */
+  defaultBatch: number | null;
+};
+
+export type ReportParams = { departmentId?: string; batch?: number; page?: number; pageSize?: number };
+
+export type ReportCardKey =
+  | "companiesVisited"
+  | "drivesConducted"
+  | "applications"
+  | "studentsPlaced"
+  | "rejected"
+  | "placementRate";
+
+export type ReportDriveHistoryRow = {
+  company: { id: string; name: string };
+  totalDrives: number;
+  /** Conducted drives per calendar year, keyed by year. */
+  drivesByYear: Record<string, number>;
+  applications: number;
+  studentsPlaced: number;
+  rejected: number;
+  reasons: { label: string; count: number }[];
+};
+
+/** GET /api/reports: everything on the Reports screen. */
+export type ReportResponse = {
+  scope: { departmentId: string | null; batch: number | null; label: string; summaryLabel: string; comparedWithBatch: number | null };
+  cards: {
+    key: ReportCardKey;
+    title: string;
+    value: number;
+    valueLabel: string;
+    change: { value: number | null; direction: "up" | "down" | "flat" | "none"; label: string };
+  }[];
+  overview: {
+    stages: { key: string; label: string; count: number; percentage: number; caption: string }[];
+    outcome: {
+      total: number;
+      totalLabel: string;
+      placementRateLabel: string;
+      segments: { key: string; label: string; color: string; count: number; percentage: number }[];
+    };
+  };
+  driveHistory: {
+    years: number[];
+    data: ReportDriveHistoryRow[];
+    totals: Omit<ReportDriveHistoryRow, "company" | "reasons">;
+    pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  };
+};
+
+/** One row of the Track & Update Status screen (GET /api/drives/tracker). */
+export type DriveTrackerRow = {
+  id: string;
+  /** Readable drive code, e.g. DRV-TCS-2026-DDE3. */
+  code: string;
+  company: { id: string; name: string };
+  roles: { id: string; jobRole: string }[];
+  roleLabel: string;
+  driveDate: string;
+  driveDateLabel: string;
+  driveTime: string;
+  venue: string;
+  status: DriveStatus;
+  statusLabel: string;
+  applicants: number;
+  /** Applications still Applied, Shortlisted or Interview. */
+  pendingApplications: number;
+  lastUpdated: string;
+};
+
+export type DriveTrackerResponse = {
+  summary: { totalDrives: number; totalApplicants: number; ongoingDrives: number; completedDrives: number };
+  statuses: { value: DriveStatus; label: string; count: number }[];
+  data: DriveTrackerRow[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+export type DriveTrackerParams = { search?: string; status?: DriveStatus; page?: number; pageSize?: number };
+
+/** One applicant of a drive (GET /api/drives/:id/tracker). */
+export type DriveApplicantRow = {
+  applicationId: string;
+  student: {
+    id: string;
+    name: string | null;
+    email: string;
+    registrationNumber: string;
+    department: { id: string | null; name: string };
+    batch: number | null;
+  };
+  role: { id: string; jobRole: string };
+  status: ApplicationStatusValue;
+  statusLabel: string;
+  currentRound: number | null;
+  currentRoundLabel: string | null;
+  /** Why the student was rejected; only set while the status is REJECTED. */
+  rejectionReason: string | null;
+  appliedAt: string;
+  appliedOnLabel: string;
+  updatedAt: string;
+};
+
+export type DriveApplicantsParams = {
+  driveId: string;
+  search?: string;
+  status?: ApplicationStatusValue;
+  /** A department id, or "NONE" for students without a department. */
+  departmentId?: string;
+  roleId?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type DriveApplicantsResponse = {
+  drive: DriveTrackerRow;
+  statusCounts: { value: ApplicationStatusValue; label: string; count: number }[];
+  filters: { departments: { value: string; label: string }[]; roles: { value: string; label: string }[] };
+  /** Quick picks for the rejection reason: reasons used most, then common ones. */
+  rejectionReasonSuggestions: string[];
+  data: DriveApplicantRow[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+export type InsightTone = "positive" | "negative" | "attention";
+
+export type InsightStudent = {
+  id: string;
+  name: string | null;
+  email: string;
+  registrationNumber: string;
+  department: { id: string | null; name: string };
+  batch: number | null;
+  cgpa: number | null;
+  backlogs: number | null;
+  readiness: number;
+  applications: number;
+  placed: boolean;
+  /** Why this student is in the insight, e.g. "CGPA 5.8 · 2 backlogs". */
+  reason: string;
+};
+
+export type LuminaInsight = {
+  key: string;
+  /** The rule, e.g. HIGH_READINESS, LOW_READINESS, AT_RISK_UNPLACED. */
+  type: string;
+  tone: InsightTone;
+  /** A finding about one department, or about the whole college. */
+  scope: { type: "department" | "college"; department: { id: string | null; name: string } | null };
+  /** College-wide insights: affected students per department, most first. */
+  byDepartment?: { name: string; count: number }[];
+  title: string;
+  description: string;
+  recommendation: string;
+  actionLabel: string;
+  /** "ai" when the recommendation was written by the local model, else "rules". */
+  source: "ai" | "rules";
+  metrics: Record<string, string | number>;
+  studentCount: number;
+  students?: InsightStudent[];
+};
+
+/** College-wide or one department's placement metrics (percentages are 0–100). */
+export type InsightMetrics = {
+  students: number;
+  avgReadiness: number | null;
+  avgCgpa: number | null;
+  placed: number;
+  placementRate: number;
+  applied: number;
+  applicationRate: number;
+  withResume: number;
+  resumeRate: number;
+  academicGaps: number;
+  academicGapRate: number;
+  lowReadiness: number;
+  atRisk: number;
+  missingResume: number;
+  missedOpportunities: number;
+};
+
+/** GET /api/admin/insights: Lumina Insights on the admin Dashboard. */
+export type LuminaInsightsResponse = {
+  generatedAt: string;
+  /** offline: the AI model is out of service until retryAt; the insights carry standard recommendations. */
+  ai: {
+    status: "ready" | "generating" | "offline" | "failed" | "none";
+    model: string;
+    error: string | null;
+    retryAt: string | null;
+    written: number;
+    total: number;
+  };
+  summary: {
+    students: number;
+    notEligible: number;
+    departments: number;
+    collegeReadiness: number | null;
+    collegePlacementRate: number;
+    positive: number;
+    negative: number;
+    attention: number;
+  };
+  college: InsightMetrics;
+  departments: (InsightMetrics & {
+    department: { id: string | null; name: string };
+    notEligible: number;
+    status: "strong" | "steady" | "weak" | "no-data";
+    statusLabel: string;
+  })[];
+  highlights: LuminaInsight[];
+  groups: { tone: InsightTone; label: string; description: string; insights: LuminaInsight[] }[];
+};
+
 export type ApplicationStatusValue = "APPLIED" | "SHORTLISTED" | "INTERVIEW" | "REJECTED" | "SELECTED" | "WITHDRAWN";
 
 export type StudentDashboardParams = {
@@ -394,6 +1009,31 @@ export type StudentDashboardParams = {
   driveLimit?: number;
   recommendedLimit?: number;
   skillLimit?: number;
+};
+
+/** A sentence shown as `message` followed by `highlight` in bold. */
+export type InsightSentence = { message: string; highlight: string };
+
+export type StudentAiInsightsResponse = {
+  generatedAt: string;
+  /** offline: the AI model is out of service until retryAt; standard advice is shown until it is ready. */
+  ai: { status: "ready" | "generating" | "offline" | "failed" | "none"; model: string; error: string | null; retryAt: string | null };
+  eligibility: InsightSentence & { eligible: number; total: number; notApplied: number };
+  skillImprovement: InsightSentence & { kind: "unlock" | "match" | "none"; skill: { id: string; name: string } | null; jobs: number };
+  missingSkills: InsightSentence & { skills: { id: string; name: string; jobs: number }[]; jobs: number };
+  stats: { placementReadiness: number; coreSkillsReady: number; inDemandSkills: number; dailyPrepMinutes: number; dailyPrepReason: string };
+  nextBestAction: {
+    type: "APPLY_CLOSING_SOON" | "COMPLETE_PROFILE" | "UPLOAD_RESUME" | "APPLY_ELIGIBLE" | "LEARN_SKILL" | "ADD_PROJECT" | "ADD_INTERNSHIP" | "PREPARE";
+    action: string;
+    outcome: string;
+    detail: string;
+    source: "ai" | "rules";
+    target: { type: "job"; jobId: string } | { type: "jobs" } | { type: "profile" };
+  };
+  cgpa: { tone: "positive" | "warning"; message: string };
+  helping: string;
+  holdingBack: string;
+  offerTip: { text: string; source: "ai" | "rules" };
 };
 
 export type StudentDashboardResponse = {
@@ -470,7 +1110,20 @@ export type ApplicationListParams = {
   pageSize?: number;
 };
 
+/** The student whose applications are listed, for the header of the officer's view. */
+export type ApplicationStudentSummary = {
+  id: string;
+  name: string | null;
+  email: string;
+  registrationNumber: string;
+  department: { id: string; name: string } | null;
+  degree: { id: string; degreeName: string } | null;
+  batch: number | null;
+  semester: number | null;
+};
+
 export type ApplicationListResponse = {
+  student: ApplicationStudentSummary;
   data: ApplicationRecord[];
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
   statusCounts: Record<"ALL" | ApplicationStatusValue, number>;
@@ -541,11 +1194,10 @@ export const authApi = createApi({
         method: "POST",
       }),
     }),
-    getUsers: builder.query<ManagedUser[], void>({
-      query: () => "/api/users",
-      transformResponse: (response: unknown) => unwrapList<ManagedUser>(response, "users"),
+    getUsers: builder.query<UserListResponse, UserListParams | void>({
+      query: (params) => ({ url: "/api/users", params: params ?? undefined }),
       providesTags: (result) => result
-        ? [{ type: "Users", id: "LIST" }, ...result.map((user) => ({ type: "Users" as const, id: user.userUuid }))]
+        ? [{ type: "Users", id: "LIST" }, ...result.data.map((user) => ({ type: "Users" as const, id: user.userUuid }))]
         : [{ type: "Users", id: "LIST" }],
     }),
     createUser: builder.mutation<ManagedUser, CreateUserRequest>({
@@ -574,12 +1226,29 @@ export const authApi = createApi({
       }),
       invalidatesTags: [{ type: "Users", id: "LIST" }],
     }),
-    getStudents: builder.query<StudentRecord[], void>({
-      query: () => "/api/students",
+    getStudents: builder.query<StudentRecord[], StudentListFilters | void>({
+      query: (filters) => ({ url: "/api/students", params: filters ?? undefined }),
       transformResponse: (response: unknown) => unwrapList<StudentRecord>(response, "students"),
       providesTags: (result) => result
         ? [{ type: "Students", id: "LIST" }, ...result.map((student) => ({ type: "Students" as const, id: student.studentUuid ?? student.studentId ?? student.id } ))]
         : [{ type: "Students", id: "LIST" }],
+    }),
+    getStudentFilterOptions: builder.query<StudentFilterOptions, void>({
+      query: () => "/api/students/filters",
+      providesTags: [{ type: "Students", id: "FILTERS" }, { type: "Departments", id: "LIST" }],
+    }),
+    getAdminDashboard: builder.query<AdminDashboard, { fromYear?: number; toYear?: number } | void>({
+      query: (params) => ({ url: "/api/admin/dashboard", params: params ?? undefined }),
+      providesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Applications", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+      ],
+    }),
+    getStudentInsights: builder.query<StudentInsights, { departmentId?: string; batch?: number } | void>({
+      // departmentId and batch narrow the Need Attention counts; the department chart stays campus-wide.
+      query: (params) => ({ url: "/api/students/insights", params: params ?? undefined }),
+      providesTags: [{ type: "Students", id: "INSIGHTS" }, { type: "Departments", id: "LIST" }],
     }),
     getStudentProfile: builder.query<StudentProfileResponse, string>({
       query: (userId) => ({
@@ -594,7 +1263,11 @@ export const authApi = createApi({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Students", id: "LIST" }],
+      invalidatesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Students", id: "FILTERS" },
+        { type: "Students", id: "INSIGHTS" },
+      ],
     }),
     updateStudent: builder.mutation<StudentProfileRecord, { studentId: string; body: StudentRequest }>({
       query: ({ studentId, body }) => ({
@@ -602,7 +1275,11 @@ export const authApi = createApi({
         method: "PUT",
         body,
       }),
-      invalidatesTags: [{ type: "Students", id: "LIST" }],
+      invalidatesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Students", id: "FILTERS" },
+        { type: "Students", id: "INSIGHTS" },
+      ],
     }),
     getStudentSkills: builder.query<SkillRecord[], string>({
       query: (studentId) => `/api/students/${studentId}/skills`,
@@ -791,6 +1468,11 @@ export const authApi = createApi({
       // Applying for a job, or a drive change, updates the drives, recommendations and activity counts.
       providesTags: [{ type: "Applications", id: "LIST" }, { type: "Jobs", id: "LIST" }, { type: "Drives", id: "LIST" }],
     }),
+    getStudentAiInsights: builder.query<StudentAiInsightsResponse, { studentId: string; refresh?: boolean }>({
+      query: ({ studentId, refresh }) => ({ url: "/api/students/dashboard/insights", params: { studentId, ...(refresh ? { refresh: "true" } : {}) } }),
+      // Applying, or changing the profile (skills, CGPA, resume), changes the insights.
+      providesTags: [{ type: "Applications", id: "LIST" }, { type: "Jobs", id: "LIST" }, { type: "Drives", id: "LIST" }, { type: "Students", id: "LIST" }, "Skills"],
+    }),
     getApplications: builder.query<ApplicationListResponse, ApplicationListParams>({
       query: (params) => ({ url: "/api/applications", params }),
       providesTags: [{ type: "Applications", id: "LIST" }],
@@ -806,6 +1488,93 @@ export const authApi = createApi({
         { type: "Jobs", id: "LIST" },
         { type: "Jobs", id: roleId },
       ],
+    }),
+    getDriveOverview: builder.query<DriveOverview, { driveId: string; roleId?: string }>({
+      query: ({ driveId, roleId }) => ({ url: `/api/drives/${driveId}/overview`, params: roleId ? { roleId } : undefined }),
+      providesTags: (_result, _error, { driveId }) => [
+        { type: "Drives", id: driveId },
+        { type: "Applications", id: "LIST" },
+      ],
+    }),
+    getDriveStudents: builder.query<
+      DriveStudentsResponse,
+      { driveId: string; roleId?: string; group: DriveStudentGroup; search?: string; page?: number; pageSize?: number }
+    >({
+      query: ({ driveId, ...params }) => ({ url: `/api/drives/${driveId}/students`, params }),
+      providesTags: (_result, _error, { driveId }) => [
+        { type: "Drives", id: driveId },
+        { type: "Applications", id: "LIST" },
+      ],
+    }),
+    updateApplication: builder.mutation<unknown, UpdateApplicationRequest>({
+      query: ({ applicationId, ...body }) => ({ url: `/api/applications/${applicationId}`, method: "PATCH", body }),
+      invalidatesTags: [
+        { type: "Applications", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+      ],
+    }),
+    getRecommendationFilters: builder.query<RecommendationFilterOptions, void>({
+      query: () => "/api/recommendations/filters",
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Students", id: "LIST" }, { type: "Departments", id: "LIST" }],
+    }),
+    getRecommendations: builder.query<RecommendationResponse, RecommendationParams | void>({
+      query: (params) => ({ url: "/api/recommendations", params: params ?? undefined }),
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Students", id: "LIST" }, { type: "Departments", id: "LIST" }],
+    }),
+    getRoleRecommendationStudents: builder.query<RoleStudentsResponse, RoleStudentsParams>({
+      query: ({ roleId, ...params }) => ({ url: `/api/recommendations/roles/${roleId}/students`, params }),
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Students", id: "LIST" }],
+    }),
+    getRoleRecommendationStudent: builder.query<RoleStudentDetailResponse, { roleId: string; studentId: string }>({
+      query: ({ roleId, studentId }) => `/api/recommendations/roles/${roleId}/students/${studentId}`,
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Students", id: "LIST" }, { type: "Applications", id: "LIST" }],
+    }),
+    getReportFilters: builder.query<ReportFilterOptions, void>({
+      query: () => "/api/reports/filters",
+      providesTags: [{ type: "Students", id: "LIST" }, { type: "Drives", id: "LIST" }, { type: "Departments", id: "LIST" }],
+    }),
+    getReport: builder.query<ReportResponse, ReportParams>({
+      query: (params) => ({ url: "/api/reports", params }),
+      providesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+        { type: "Applications", id: "LIST" },
+        { type: "Departments", id: "LIST" },
+      ],
+    }),
+    getDriveTracker: builder.query<DriveTrackerResponse, DriveTrackerParams>({
+      query: (params) => ({ url: "/api/drives/tracker", params }),
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Applications", id: "LIST" }],
+    }),
+    updateDriveStatuses: builder.mutation<
+      { message: string; updated: number; drives: { id: string; status: DriveStatus; statusLabel: string; updatedAt: string }[] },
+      { driveIds: string[]; status: DriveStatus }
+    >({
+      query: (body) => ({ url: "/api/drives/status", method: "PATCH", body }),
+      invalidatesTags: [{ type: "Drives", id: "LIST" }, { type: "Jobs", id: "LIST" }],
+    }),
+    getDriveApplicants: builder.query<DriveApplicantsResponse, DriveApplicantsParams>({
+      query: ({ driveId, ...params }) => ({ url: `/api/drives/${driveId}/tracker`, params }),
+      providesTags: (_result, _error, { driveId }) => [
+        { type: "Drives", id: driveId },
+        { type: "Applications", id: "LIST" },
+      ],
+    }),
+    updateApplicationStatuses: builder.mutation<
+      { message: string; updated: number; applications: { id: string; status: ApplicationStatusValue; currentRound: number | null; rejectionReason: string | null; updatedAt: string }[] },
+      { applicationIds: string[]; status?: ApplicationStatusValue; currentRound?: number | null; rejectionReason?: string | null }
+    >({
+      query: (body) => ({ url: "/api/applications/status", method: "PATCH", body }),
+      // Statuses feed the tracker, drive details, dashboard, students and reports screens.
+      invalidatesTags: [
+        { type: "Applications", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+        { type: "Students", id: "LIST" },
+      ],
+    }),
+    getLuminaInsights: builder.query<LuminaInsightsResponse, { refresh?: boolean } | void>({
+      query: (params) => ({ url: "/api/admin/insights", params: params?.refresh ? { refresh: "true" } : undefined }),
+      providesTags: [{ type: "Students", id: "LIST" }, { type: "Applications", id: "LIST" }, { type: "Drives", id: "LIST" }],
     }),
     getDrive: builder.query<DriveDetailRecord, string>({
       query: (driveId) => `/api/drives/${driveId}`,
@@ -866,10 +1635,16 @@ export const {
   useLoginMutation,
   useLogoutMutation,
   useGetUsersQuery,
+  useLazyGetUsersQuery,
   useCreateUserMutation,
   useUpdateUserMutation,
   useDeactivateUserMutation,
   useGetStudentsQuery,
+  useGetStudentFilterOptionsQuery,
+  useGetStudentInsightsQuery,
+  useGetAdminDashboardQuery,
+  useGetLuminaInsightsQuery,
+  useLazyGetLuminaInsightsQuery,
   useGetStudentProfileQuery,
   useCreateStudentMutation,
   useUpdateStudentMutation,
@@ -897,10 +1672,28 @@ export const {
   useCreateCompanyMutation,
   useGetDrivesQuery,
   useGetDriveQuery,
+  useGetDriveTrackerQuery,
+  useUpdateDriveStatusesMutation,
+  useGetDriveApplicantsQuery,
+  useUpdateApplicationStatusesMutation,
+  useGetReportFiltersQuery,
+  useGetReportQuery,
+  useLazyGetReportQuery,
+  useGetRecommendationFiltersQuery,
+  useGetRecommendationsQuery,
+  useLazyGetRecommendationsQuery,
+  useGetRoleRecommendationStudentsQuery,
+  useLazyGetRoleRecommendationStudentsQuery,
+  useGetRoleRecommendationStudentQuery,
+  useGetDriveOverviewQuery,
+  useGetDriveStudentsQuery,
+  useUpdateApplicationMutation,
   useGetJobsQuery,
   useGetJobQuery,
   useGetApplicationsQuery,
   useGetStudentDashboardQuery,
+  useGetStudentAiInsightsQuery,
+  useLazyGetStudentAiInsightsQuery,
   useApplyForJobMutation,
   useCreateDriveMutation,
   useUpdateDriveMutation,

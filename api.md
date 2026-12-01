@@ -391,6 +391,77 @@ GET /api/students
 
 Returns an array of all students, newest first. Only `ADMIN` and `PLACEMENT_OFFICER` can use this API.
 
+Each student has the same fields as the student record in [Get a student profile](#get-a-student-profile), plus four fields for the **Students** table. When a field has no data, it returns text that can be shown as is, instead of `null` or an empty list:
+
+| Field | With data | No data |
+|---|---|---|
+| `skills` | Array of skill names, A–Z, e.g. `["JavaScript", "React"]` | `"No skills added"` |
+| `placementStatus` | `"Placed"`, `"In Process"`, or `"Not Placed"` (see below) | `"Not applied"` |
+| `drives` | Number of distinct campus drives the student has applied to, e.g. `2` | `"Not applied"` |
+| `resume` | Not available yet: resume upload is not implemented | `"Not uploaded"` |
+
+Because of this, `skills` is either an array or a string, and `drives` is either a number or a string.
+
+`placementStatus` is worked out from the student's applications:
+
+| Value | When |
+|---|---|
+| `Placed` | At least one application is `SELECTED` |
+| `In Process` | No `SELECTED` application, and at least one is `APPLIED`, `SHORTLISTED`, or `INTERVIEW` |
+| `Not Placed` | Every application is `REJECTED` or `WITHDRAWN` |
+| `Not applied` | The student has no applications |
+
+Example:
+
+```json
+[
+  {
+    "id": "ba4115b8-f2dd-4c0b-a98d-57f7b345a046",
+    "userUuid": "30f33c17-a7c1-44e7-a58f-f23c0437bc86",
+    "name": "Priya Nair",
+    "registrationNumber": "LM2026001",
+    "departmentId": "8b6c3f20-2f14-4b44-9f3b-7a8d2c1e5a10",
+    "degreeId": "3f1c8a52-6e0b-4c1d-9a7e-2b5d4f8e1c30",
+    "batch": 2026,
+    "semester": 8,
+    "cgpa": 8.75,
+    "backlogs": 0,
+    "phone": "9876543210",
+    "dateOfBirth": "2004-05-10T00:00:00.000Z",
+    "location": "Chennai",
+    "status": "ACTIVE",
+    "createdAt": "2026-11-05T10:15:30.000Z",
+    "updatedAt": "2026-11-05T10:15:30.000Z",
+    "skills": ["JavaScript", "React"],
+    "placementStatus": "In Process",
+    "drives": 1,
+    "resume": "Not uploaded"
+  },
+  {
+    "id": "c2d7e9a1-4b3f-4e8a-9c6d-1f2e3a4b5c60",
+    "userUuid": "7d1e2f3a-5b6c-4d7e-8f90-a1b2c3d4e5f6",
+    "name": "Rahul Verma",
+    "registrationNumber": "LM2026002",
+    "departmentId": null,
+    "degreeId": null,
+    "batch": null,
+    "semester": null,
+    "cgpa": null,
+    "backlogs": null,
+    "phone": null,
+    "dateOfBirth": null,
+    "location": null,
+    "status": "ACTIVE",
+    "createdAt": "2026-11-04T09:00:00.000Z",
+    "updatedAt": "2026-11-04T09:00:00.000Z",
+    "skills": "No skills added",
+    "placementStatus": "Not applied",
+    "drives": "Not applied",
+    "resume": "Not uploaded"
+  }
+]
+```
+
 ### Get a student profile
 
 ```http

@@ -1,16 +1,9 @@
-import {
-  ArrowRight,
-  BrainCircuit,
-  CheckCircle2,
-  FileText,
-  Sparkles,
-  Target,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowRight, CheckCircle2, FileText } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type StudentDashboardResponse, useGetStudentDashboardQuery } from "../redux/api";
 import { getApiErrorMessage } from "./formHelpers";
+import { LuminaAiInsightsCard } from "./student/dashboard/LuminaAiInsightsCard";
 import { ApplyJobDialog } from "./student/jobs/ApplyJobDialog";
 import { formatCtc, formatDate, getLogoText } from "./student/jobs/jobHelpers";
 import { ProfileLoadError, ProfileLoading } from "./student/profile/ProfileStatus";
@@ -293,76 +286,6 @@ function UpcomingOngoingDrivesCard({ drives, studentId }: { drives: StudentDashb
   );
 }
 
-function LuminaInsightsCard() {
-  return (
-    <section className={`${cardClass} relative min-w-0 overflow-hidden border-cyan-200 bg-gradient-to-br from-white via-white to-cyan-50/80 p-4 shadow-md shadow-cyan-100/70 ring-1 ring-cyan-100 sm:p-5 xl:h-full`}>
-      <div className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-cyan-100/60 blur-2xl" />
-      <div className="relative">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-cyan-600"><Sparkles size={15} /><span className="text-[15px] font-bold uppercase tracking-wide">Lumina's AI Insights</span></div>
-            {/* <h2 className="mt-1 text-sm font-bold text-slate-800 sm:text-base">AI Insights</h2> */}
-            <p className="mt-1 text-[10px] leading-4 text-slate-500">Small improvements that can help you convert more applications into offers.</p>
-          </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-cyan-100 px-2 py-1 text-[9px] font-bold text-cyan-700"><BrainCircuit size={11} /> Personalised</span>
-        </div>
-
-        <div className="mt-3 grid gap-2 md:grid-cols-3">
-          <div className="rounded-lg border border-cyan-100 bg-cyan-50/60 p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-cyan-700">Eligibility</p>
-            <p className="mt-1.5 text-[10px] leading-4 text-slate-700">You are currently eligible for <span className="font-bold text-cyan-700">12 of 25 active jobs.</span></p>
-          </div>
-          <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Skill Improvement</p>
-            <p className="mt-1.5 text-[10px] leading-4 text-slate-700">Improve your SQL skills to become eligible for <span className="font-bold text-emerald-700">6 more jobs.</span></p>
-          </div>
-          <div className="rounded-lg border border-rose-100 bg-rose-50/60 p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-rose-600">Missing Skills</p>
-            <p className="mt-1.5 text-[10px] leading-4 text-slate-700">You&apos;re missing React and TypeScript skills required by <span className="font-bold text-rose-600">10 active jobs.</span></p>
-          </div>
-        </div>
-         <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="rounded-lg bg-cyan-50/80 p-2.5 text-center">
-            <p className="text-sm font-bold text-cyan-700">82/100</p>
-            <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Placement readiness</p>
-          </div>
-          <div className="rounded-lg bg-violet-50/80 p-2.5 text-center">
-            <p className="text-sm font-bold text-violet-700">6</p>
-            <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Core skills ready</p>
-          </div>
-          <div className="rounded-lg bg-amber-50/80 p-2.5 text-center">
-            <p className="text-sm font-bold text-amber-700">30 min</p>
-            <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Daily prep target</p>
-          </div>
-        </div>
-
-
-        <div className="mt-3 rounded-lg border border-slate-100 bg-white p-3">
-          <div className="flex items-start gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-600"><Target size={14} /></span>
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide text-violet-600">Next Best Action</p>
-              <p className="mt-1 text-xs font-bold leading-5 text-slate-800">Learn TypeScript <span className="text-violet-600">→</span> potentially unlock 5 more jobs.</p>
-              <p className="mt-1 text-[10px] leading-4 text-slate-500">Start with a small React project, then add it to your profile to strengthen your match score.</p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-[10px] font-semibold text-slate-700"><CheckCircle2 size={14} className="text-emerald-500" />Keep your CGPA at 8.7+ to stay in the top 30% of opportunities.</div>
-        </div>
-
-        <div className="mt-3 space-y-1.5 text-[10px] leading-4 text-slate-700">
-          <p><span className="font-bold text-emerald-700">What&apos;s helping:</span> 8.72 CGPA and 3 projects give you a strong base.</p>
-          <p><span className="font-bold text-rose-600">What&apos;s holding you back:</span> AWS, Docker and TypeScript are missing.</p>
-        </div>
-
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-cyan-100 bg-cyan-50/60 px-3 py-2.5 text-[10px] leading-4 text-cyan-800">
-          <TrendingUp size={14} className="mt-0.5 shrink-0 text-cyan-600" />
-          <span><span className="font-bold">Offer tip:</span> Apply early to drives above 80% match and tailor one project story to each role.</span>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export function StudentDashboard() {
   return (
     <div className="-m-3 min-h-full space-y-4 bg-slate-50 p-3 pb-5 text-slate-800 sm:p-4">
@@ -393,7 +316,7 @@ function DashboardContent({ studentId }: { studentId: string }) {
       </div>
 
       <div>
-        <LuminaInsightsCard />
+        <LuminaAiInsightsCard studentId={studentId} />
       </div>
 
       <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">

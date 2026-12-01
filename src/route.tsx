@@ -13,6 +13,7 @@ import { DriveStudents } from "./components/driveStudents";
 import { AddDrive } from "./components/addDrive";
 import { AnnouncementsRoute } from "./components/announcementsRoute";
 import { Reports } from "./components/reports";
+import { ReportCompanyDetails } from "./components/reportCompanyDetails";
 import { StatusTracker } from "./components/statusTracker";
 import { RoleProvider } from "./context/roleProvider";
 import { RequireAuth } from "./components/requireAuth";
@@ -58,104 +59,114 @@ export const router = createBrowserRouter([
             element: <Home />,
             children: [
               {
-                path: "dashboard",
-                element: <Dashboard />,
-              },
-              {
-                path: "actions",
-                element: <UserManagement />,
-              },
-              {
-                path: "user-management",
-                element: <Navigate to="/actions" replace />,
-              },
-              {
-                path: "students",
-                element: <Students />,
-              },
-              {
-                path: "students/:studentId",
-                element: <StudentDetails />,
-              },
-              {
-                path: "students/:studentId/applications",
-                element: <StudentApplicationDetails />,
-              },
-              {
-                path: "students/:studentId/applications/:applicationId",
-                element: <StudentApplicationDetailRoute />,
-              },
-              {
-                path: "campusdrive",
-                element: <CampusDrive />,
-              },
-              {
-                path: "campusdrive/:driveId",
-                element: <DriveDetails />,
-              },
-              {
-                path: "campusdrive/:driveId/edit",
-                element: <EditDrive />,
-              },
-              {
-                path: "jdrecommendation",
-                element: <JDRecommendation />,
-              },
-              {
-                path: "jdrecommendation/:driveId/students",
-                element: <DriveStudents />,
-              },
-              {
-                path: "jdrecommendation/students",
-                element: <DriveStudents />,
-              },
-              {
-                path: "add_drives",
-                element: <AddDrive />,
-              },
-              {
-                path: "announcements",
-                element: <AnnouncementsRoute />,
-              },
-              {
-                path: "reports",
-                element: <Reports />,
-              },
-              {
-                path: "status-tracker",
-                element: <StatusTracker />,
-              },
-              {
-                path: "status-tracker/:driveId",
-                element: <StatusTracker />,
-              },
-              {
-                path: "jobs",
-                element: <StudentJobs />,
-              },
-              {
-                path: "jobs/:jobId",
-                element: <StudentJobDetails />,
-              },
-              {
-                path: "applications",
-                element: <StudentApplications />,
-              },
-              {
-                path: "applications/:applicationId",
-                element: <ApplicationDetailRoute />,
-              },
-              {
-                path: "profile",
-                element: <StudentProfile />,
-              },
-              {
-                path: "profile/edit",
-                element: <StudentProfileEdit />,
-              },
-              {
-                path: "resume",
-                element: <StudentResume />,
+                // Page-level boundary: a crash in one page keeps the sidebar and header.
+                errorElement: <RouterError variant="inline" />,
+                children: [
+                  {
+                    path: "dashboard",
+                    element: <Dashboard />,
+                  },
+                  {
+                    path: "actions",
+                    element: <UserManagement />,
+                  },
+                  {
+                    path: "user-management",
+                    element: <Navigate to="/actions" replace />,
+                  },
+                  {
+                    path: "students",
+                    element: <Students />,
+                  },
+                  {
+                    path: "students/:studentId",
+                    element: <StudentDetails />,
+                  },
+                  {
+                    path: "students/:studentId/applications",
+                    element: <StudentApplicationDetails />,
+                  },
+                  {
+                    path: "students/:studentId/applications/:applicationId",
+                    element: <StudentApplicationDetailRoute />,
+                  },
+                  {
+                    path: "campusdrive",
+                    element: <CampusDrive />,
+                  },
+                  {
+                    path: "campusdrive/:driveId",
+                    element: <DriveDetails />,
+                  },
+                  {
+                    path: "campusdrive/:driveId/edit",
+                    element: <EditDrive />,
+                  },
+                  {
+                    path: "jdrecommendation",
+                    element: <JDRecommendation />,
+                  },
+                  {
+                    path: "jdrecommendation/:driveId/students",
+                    element: <DriveStudents />,
+                  },
+                  {
+                    path: "jdrecommendation/students",
+                    element: <DriveStudents />,
+                  },
+                  {
+                    path: "add_drives",
+                    element: <AddDrive />,
+                  },
+                  {
+                    path: "announcements",
+                    element: <AnnouncementsRoute />,
+                  },
+                  {
+                    path: "reports",
+                    element: <Reports />,
+                  },
+                  {
+                    path: "reports/companies/:companyId",
+                    element: <ReportCompanyDetails />,
+                  },
+                  {
+                    path: "status-tracker",
+                    element: <StatusTracker />,
+                  },
+                  {
+                    path: "status-tracker/:driveId",
+                    element: <StatusTracker />,
+                  },
+                  {
+                    path: "jobs",
+                    element: <StudentJobs />,
+                  },
+                  {
+                    path: "jobs/:jobId",
+                    element: <StudentJobDetails />,
+                  },
+                  {
+                    path: "applications",
+                    element: <StudentApplications />,
+                  },
+                  {
+                    path: "applications/:applicationId",
+                    element: <ApplicationDetailRoute />,
+                  },
+                  {
+                    path: "profile",
+                    element: <StudentProfile />,
+                  },
+                  {
+                    path: "profile/edit",
+                    element: <StudentProfileEdit />,
+                  },
+                  {
+                    path: "resume",
+                    element: <StudentResume />,
+                  },
+                ],
               },
             ],
           },
