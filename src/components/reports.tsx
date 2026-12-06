@@ -29,6 +29,7 @@ import {
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
 // Every number and label comes from GET /api/reports and GET /api/reports/filters;
 // only icons, colors and layout live here.
@@ -52,11 +53,6 @@ const STAGE_STYLES: Record<string, { color: string; background: string; icon: El
   REJECTED: { color: "#f05262", background: "#fff1f2", icon: UserX },
 };
 
-const csvEscape = (value: string | number | null) => {
-  const text = value === null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
-
 export const Reports = () => {
   const navigate = useNavigate();
   const [departmentId, setDepartmentId] = useState("");
@@ -72,7 +68,11 @@ export const Reports = () => {
     ...(departmentId ? { departmentId } : {}),
     ...(batch ? { batch: Number(batch) } : {}),
   };
-  const { data, isLoading, isFetching, error, refetch } = useGetReportQuery({ ...params, page, pageSize });
+  const { data, isLoading, isFetching, error, refetch } = useGetReportQuery(
+    { ...params, page, pageSize },
+    // Students apply and officers update outcomes from their own sessions: reload on open.
+    { refetchOnMountOrArgChange: true },
+  );
   const [fetchReport] = useLazyGetReportQuery();
 
   const clearFilters = () => {
@@ -81,7 +81,7 @@ export const Reports = () => {
     setPage(1);
   };
 
-  // Export Report: cards, overview and every Drive History row (all pages) as a CSV file.
+  // Export Report: cards, overview and every Drive History row (all pages) as an Excel file.
   const exportReport = async (report: ReportResponse) => {
     setExporting(true);
     try {
@@ -92,7 +92,7 @@ export const Reports = () => {
         totalPages = result.driveHistory.pagination.totalPages;
       }
       const { years, totals } = report.driveHistory;
-      const lines: (string | number | null)[][] = [
+      const lines: ExcelRow[] = [
         ["Report", report.scope.label],
         [],
         ...report.cards.map((card) => [card.title, card.valueLabel, card.change.label]),
@@ -111,12 +111,13 @@ export const Reports = () => {
         ]),
         ["Total", totals.totalDrives, ...years.map((year) => totals.drivesByYear[year] ?? 0), totals.applications, totals.studentsPlaced, totals.rejected, ""],
       ];
-      const url = URL.createObjectURL(new Blob([lines.map((line) => line.map(csvEscape).join(",")).join("\n")], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `placement_report_${report.scope.label.replace(/[^\w]+/g, "_")}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      // Bold: the report title, the Drive History header and its Total row.
+      const tableHeader = lines.findIndex((line) => line[0] === "Company");
+      await downloadExcel(`placement_report_${report.scope.label}`, lines, {
+        sheetName: "Placement Report",
+        boldRows: [0, tableHeader, lines.length - 1],
+        freezeRows: 0,
+      });
     } finally {
       setExporting(false);
     }
@@ -319,9 +320,10 @@ function DriveHistory({
         </table>
       </div>
 
-      <div className="mt-3 flex flex-col gap-3 text-[10px] text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:text-xs">
+      {/* Page buttons centred, with the "Showing ..." line under them. */}
+      <div className="mt-3 flex flex-col-reverse items-center justify-center gap-2 text-[10px] text-slate-500 sm:text-xs">
         <span>Showing {first} to {last} of {pagination.total} companies</span>
-        <div className="flex items-center justify-between gap-1 sm:justify-end sm:gap-2">
+        <div className="flex items-center justify-center gap-1 sm:gap-2">
           <PaginationButton aria-label="First page" onClick={() => onPageChange(1)} disabled={pagination.page <= 1}>«</PaginationButton>
           <PaginationButton aria-label="Previous page" onClick={() => onPageChange(pagination.page - 1)} disabled={pagination.page <= 1}>
             <ChevronLeft size={14} />

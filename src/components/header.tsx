@@ -1,5 +1,6 @@
 import {
   Bell,
+  BellOff,
   ChevronDown,
   LogOut,
   Menu,
@@ -10,26 +11,74 @@ import { useNavigate } from "react-router-dom";
 import { Sidebar } from "./sideBar";
 import { type UserRole } from "../context/roleContext";
 import { useUserRole } from "../context/useUserRole";
-import { authApi, useLogoutMutation } from "../redux/api";
-import { clearCredentials } from "../redux/authSlice";
+import { authApi, useGetStudentProfileQuery, useLogoutMutation } from "../redux/api";
+import { type BackendRole, clearCredentials } from "../redux/authSlice";
 import { resetRole } from "../redux/roleSlice";
-import { useAppDispatch } from "../redux";
+import { selectUser, useAppDispatch, useAppSelector } from "../redux";
 
-const roleDetails: Record<UserRole, { name: string; label: string; greeting: string }> = {
-  admin: { name: "Admin", label: "Admin", greeting: "Welcome, Admin" },
-  placementOfficer: { name: "Vikram", label: "Placement Officer", greeting: "Welcome, Vikram 👋" },
-  student: { name: "Arjun Mehta", label: "Student", greeting: "Welcome, Arjun 👋" },
+// Only the role wording lives here; the name, email and initials come from the
+// logged-in user (login response) and, for students, their student profile.
+const BACKEND_ROLE_LABELS: Record<BackendRole, string> = {
+  ADMIN: "Admin",
+  PLACEMENT_OFFICER: "Placement Officer",
+  STUDENT: "Student",
+  RECRUITER: "Recruiter",
 };
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "Admin",
+  placementOfficer: "Placement Officer",
+  student: "Student",
+};
+
+const ROLE_SUBTITLES: Record<UserRole, string> = {
+  admin: "Manage users, placements, drives and the entire platform.",
+  placementOfficer: "Placement Officer Dashboard",
+  student: "Student Dashboard",
+};
+
+// Admins and placement officers have no name in the backend, only an email:
+// "priya.nair_92@college.edu" -> "Priya Nair".
+function nameFromEmail(email: string | null | undefined) {
+  const localPart = email?.split("@")[0] ?? "";
+  return localPart
+    .split(/[._\-+\d]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+// "Priya Nair" -> "PN", "Admin" -> "AD"
+function getInitials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+type OpenMenu = "profile" | "notifications" | null;
 
 export const Header = () => {
   const { role } = useUserRole();
+  const user = useAppSelector(selectUser);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const [logout, { isLoading: isLoggingOut }] = useLogoutMutation();
   const [sideBar, setSideBar] = useState(false);
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-  const profileMenuRef = useRef<HTMLDivElement>(null);
-  const currentUser = roleDetails[role];
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const menusRef = useRef<HTMLDivElement>(null);
+
+  const isStudent = role === "student";
+  const userId = user?.userUuid ?? "";
+  const { data: studentProfile, isLoading: isProfileLoading } = useGetStudentProfileQuery(userId, {
+    skip: !isStudent || !userId,
+  });
+
+  const roleLabel = (user?.role && BACKEND_ROLE_LABELS[user.role]) || ROLE_LABELS[role];
+  const displayName = studentProfile?.student?.name?.trim() || nameFromEmail(user?.email) || roleLabel;
+  const firstName = displayName.split(/\s+/)[0];
+  const isNameLoading = isStudent && isProfileLoading;
+  const greeting = role === "admin" ? `Welcome, ${firstName}` : `Welcome, ${firstName} 👋`;
 
   useEffect(() => {
     if (!sideBar) {
@@ -45,19 +94,19 @@ export const Header = () => {
   }, [sideBar]);
 
   useEffect(() => {
-    if (!roleMenuOpen) {
+    if (!openMenu) {
       return;
     }
 
     const closeMenu = (event: MouseEvent) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
-        setRoleMenuOpen(false);
+      if (menusRef.current && !menusRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
       }
     };
 
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setRoleMenuOpen(false);
+        setOpenMenu(null);
       }
     };
 
@@ -68,7 +117,9 @@ export const Header = () => {
       document.removeEventListener("mousedown", closeMenu);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [roleMenuOpen]);
+  }, [openMenu]);
+
+  const toggleMenu = (menu: Exclude<OpenMenu, null>) => setOpenMenu((current) => (current === menu ? null : menu));
 
   const handleLogout = async () => {
     try {
@@ -79,7 +130,7 @@ export const Header = () => {
       dispatch(clearCredentials());
       dispatch(resetRole());
       dispatch(authApi.util.resetApiState());
-      setRoleMenuOpen(false);
+      setOpenMenu(null);
       navigate("/login", { replace: true });
     }
   };
@@ -100,45 +151,81 @@ export const Header = () => {
 
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="truncate text-base font-semibold leading-5 text-gray-900 sm:text-xl">{currentUser.greeting}</h1>
+                {isNameLoading ? (
+                  <span className="h-5 w-40 animate-pulse rounded bg-gray-100 sm:h-6" aria-label="Loading your name" />
+                ) : (
+                  <h1 className="truncate text-base font-semibold leading-5 text-gray-900 sm:text-xl">{greeting}</h1>
+                )}
                 {role === "admin" && (
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-cyan-500 text-white shadow-sm">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-cyan-500 text-white shadow-sm">
                     <ShieldCheck size={14} />
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs leading-4 text-gray-500">
-                {role === "admin" ? "Manage users, placements, drives and the entire platform." : `${currentUser.label} Dashboard`}
-              </p>
+              <p className="mt-1 truncate text-xs leading-4 text-gray-500">{ROLE_SUBTITLES[role]}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-5">
-            <button type="button" aria-label="Notifications" className="relative rounded-full p-2 text-gray-600 transition hover:bg-gray-100">
-              <Bell size={21} strokeWidth={1.8} />
-              <span className="absolute -right-0.5 -top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-semibold text-white">4</span>
-            </button>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-5" ref={menusRef}>
+            {/* No notifications API exists yet, so there is no unread count to show. */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Notifications"
+                aria-haspopup="dialog"
+                aria-expanded={openMenu === "notifications"}
+                onClick={() => toggleMenu("notifications")}
+                className="relative rounded-full p-2 text-gray-600 transition hover:bg-gray-100"
+              >
+                <Bell size={21} strokeWidth={1.8} />
+              </button>
 
-            <div className="relative" ref={profileMenuRef}>
+              {openMenu === "notifications" && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-slate-200 bg-white shadow-lg" role="dialog" aria-label="Notifications">
+                  <p className="border-b border-slate-100 px-3 py-2.5 text-xs font-semibold text-gray-900">Notifications</p>
+                  <div className="flex flex-col items-center px-4 py-6 text-center">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                      <BellOff size={18} />
+                    </span>
+                    <p className="mt-2 text-xs font-semibold text-gray-700">No notifications yet</p>
+                    <p className="mt-1 text-[11px] text-gray-500">Updates about drives, applications and announcements will show up here.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
               <button
                 type="button"
                 aria-haspopup="menu"
-                aria-expanded={roleMenuOpen}
-                onClick={() => setRoleMenuOpen((open) => !open)}
+                aria-expanded={openMenu === "profile"}
+                onClick={() => toggleMenu("profile")}
                 className="flex items-center gap-2 rounded-lg p-1.5 transition hover:bg-gray-50"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-cyan-100 text-xs font-bold text-cyan-700">
-                  {role === "admin" ? "AD" : role === "student" ? "AM" : "VK"}
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cyan-100 text-xs font-bold text-cyan-700">
+                  {isNameLoading ? "" : getInitials(displayName)}
                 </span>
-                <div className="hidden text-left sm:block">
-                  <p className="text-xs font-semibold leading-4 text-gray-900">{currentUser.name}</p>
-                  <p className="text-[10px] leading-4 text-gray-500">{currentUser.label}</p>
+                <div className="hidden max-w-40 text-left sm:block">
+                  {isNameLoading ? (
+                    <span className="block h-3.5 w-24 animate-pulse rounded bg-gray-100" />
+                  ) : (
+                    <p className="truncate text-xs font-semibold leading-4 text-gray-900">{displayName}</p>
+                  )}
+                  <p className="text-[10px] leading-4 text-gray-500">{roleLabel}</p>
                 </div>
-                <ChevronDown size={16} className={`hidden text-gray-500 transition sm:block ${roleMenuOpen ? "rotate-180" : ""}`} />
+                <ChevronDown size={16} className={`hidden text-gray-500 transition sm:block ${openMenu === "profile" ? "rotate-180" : ""}`} />
               </button>
 
-              {roleMenuOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg" role="menu">
+              {openMenu === "profile" && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg" role="menu">
+                  <div className="mb-1 border-b border-slate-100 px-2.5 pb-2.5 pt-1.5">
+                    <p className="truncate text-xs font-semibold text-gray-900">{displayName}</p>
+                    {user?.email && <p className="truncate text-[11px] text-gray-500">{user.email}</p>}
+                    <span className="mt-1.5 inline-block rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-semibold text-cyan-700">{roleLabel}</span>
+                    {isStudent && studentProfile?.freshUser && (
+                      <p className="mt-1.5 text-[10px] text-amber-600">Complete your profile to show your name here.</p>
+                    )}
+                  </div>
                   <button
                     type="button"
                     role="menuitem"

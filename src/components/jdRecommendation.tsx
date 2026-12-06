@@ -24,6 +24,7 @@ import {
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
 // Every number and label comes from GET /api/recommendations and
 // GET /api/recommendations/filters; only icons, colors and layout live here.
@@ -59,13 +60,9 @@ function toParams(filters: Record<FilterKey, string>): RecommendationParams {
   return params;
 }
 
-// Export: every row matching the filters (all pages) as a CSV file.
-function downloadCsv(rows: RecommendationRow[], cards: RecommendationResponse["cards"]) {
-  const escape = (value: string | number | null) => {
-    const text = value === null ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const lines: (string | number | null)[][] = [
+// Export: every row matching the filters (all pages) as an Excel file.
+async function downloadRecommendationsExcel(rows: RecommendationRow[], cards: RecommendationResponse["cards"]) {
+  const lines: ExcelRow[] = [
     ...cards.map((card) => [card.title, card.value]),
     [],
     ["Company", "Job Role", "CTC", "Status", "Drive Date", "Drive Time", "Venue", "Eligible", "Average Fit Score", "High", "Medium", "Low", "Department-wise Eligible"],
@@ -83,13 +80,12 @@ function downloadCsv(rows: RecommendationRow[], cards: RecommendationResponse["c
       row.departments.map((entry) => `${entry.department.name}: ${entry.eligible}`).join("; "),
     ]),
   ];
-  const csv = lines.map((line) => line.map(escape).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "best_fit_recommendations.csv";
-  link.click();
-  URL.revokeObjectURL(url);
+  // Bold: the table header, after the summary cards and a blank line.
+  await downloadExcel("best_fit_recommendations", lines, {
+    sheetName: "Best Fit Recommendations",
+    boldRows: [cards.length + 1],
+    freezeRows: 0,
+  });
 }
 
 export const JDRecommendation = () => {
@@ -114,7 +110,7 @@ export const JDRecommendation = () => {
     setPage(1);
   };
 
-  const exportCsv = async () => {
+  const exportToExcel = async () => {
     setExporting(true);
     try {
       const rows: RecommendationRow[] = [];
@@ -125,7 +121,7 @@ export const JDRecommendation = () => {
         cards = result.cards;
         totalPages = result.pagination.totalPages;
       }
-      downloadCsv(rows, cards);
+      await downloadRecommendationsExcel(rows, cards);
     } finally {
       setExporting(false);
     }
@@ -140,7 +136,7 @@ export const JDRecommendation = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void exportCsv()}
+            onClick={() => void exportToExcel()}
             disabled={exporting || !data || data.pagination.total === 0}
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >

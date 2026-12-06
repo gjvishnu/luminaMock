@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Download,
+  ExternalLink,
   FileText,
   Home,
   ListChecks,
@@ -17,7 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { PieChart } from "@mui/x-charts/PieChart";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   type ApplicationStatusValue,
@@ -26,10 +27,13 @@ import {
   type DriveStudentGroup,
   type DriveStudentRow,
   useGetDriveOverviewQuery,
+  useGetDriveQuery,
   useGetDriveStudentsQuery,
 } from "../redux/api";
+import { getCatalogRecordId } from "./formHelpers";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
 // Every number and label on this screen comes from GET /api/drives/:id/overview
 // and GET /api/drives/:id/students; only icons, colors and layout live here.
@@ -71,13 +75,9 @@ const formatShortDate = (value: string | null) =>
     ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value))
     : "—";
 
-// "Download Report": the funnel and the department summary as a CSV file.
-function downloadReport(overview: DriveOverview) {
-  const escape = (value: string | number | null) => {
-    const text = value === null ? "" : String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const lines: (string | number | null)[][] = [
+// "Download Report": the funnel and the department summary as an Excel file.
+async function downloadReport(overview: DriveOverview) {
+  const lines: ExcelRow[] = [
     [overview.header.title],
     ...overview.schedule.map((line) => [line.label, line.value]),
     [],
@@ -97,13 +97,13 @@ function downloadReport(overview: DriveOverview) {
       formatRate(row.appliedRate),
     ]),
   ];
-  const csv = lines.map((line) => line.map(escape).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${overview.header.title.replace(/[^\w-]+/g, "_")}_report.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  // Bold: the drive title, both table headers and the departments' total row.
+  const headers = lines.flatMap((line, index) => (line[0] === "Stage" || line[0] === "Department" ? [index] : []));
+  await downloadExcel(`${overview.header.title}_report`, lines, {
+    sheetName: "Drive Report",
+    boldRows: [0, ...headers, lines.length - 1],
+    freezeRows: 0,
+  });
 }
 
 export const DriveDetails = () => {
@@ -161,22 +161,28 @@ export const DriveDetails = () => {
           <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-2xl">{header.title}</h1>
-                <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${header.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : header.status === "CANCELLED" ? "bg-rose-50 text-rose-600" : header.status === "DRAFT" ? "bg-slate-100 text-slate-600" : "bg-cyan-50 text-cyan-500"}`}>
-                  {header.statusLabel}
-                </span>
+                <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-2xl">{header.title?.trim() || "Untitled drive"}</h1>
+                {header.statusLabel && (
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${header.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : header.status === "CANCELLED" ? "bg-rose-50 text-rose-600" : header.status === "DRAFT" ? "bg-slate-100 text-slate-600" : "bg-cyan-50 text-cyan-500"}`}>
+                    {header.statusLabel}
+                  </span>
+                )}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-slate-600 sm:text-xs">
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarDays size={14} className="text-slate-400" />
-                  {header.driveDateLabel}
+                  {header.driveDate && header.driveDateLabel ? header.driveDateLabel : <span className="text-slate-400">Date not scheduled</span>}
                   {header.driveTime ? `, ${header.driveTime}` : ""}
                 </span>
                 {header.venue && (
                   <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-slate-400" />{header.venue}</span>
                 )}
-                <span className="inline-flex items-center gap-1.5"><span className="text-base leading-none text-slate-400">₹</span>{header.ctcPackage}</span>
-                <span className="inline-flex items-center gap-1.5"><Building2 size={14} className="text-slate-400" />{header.company.name}</span>
+                {header.ctcPackage && (
+                  <span className="inline-flex items-center gap-1.5"><span className="text-base leading-none text-slate-400">₹</span>{header.ctcPackage}</span>
+                )}
+                {header.company?.name && (
+                  <span className="inline-flex items-center gap-1.5"><Building2 size={14} className="text-slate-400" />{header.company.name}</span>
+                )}
               </div>
               {data.roles.length > 1 && (
                 <label className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-slate-600 sm:text-xs">
@@ -188,7 +194,7 @@ export const DriveDetails = () => {
                   >
                     {data.roles.map((role) => (
                       <option key={role.id} value={role.id}>
-                        {role.jobRole} · {role.ctcPackage}
+                        {[role.jobRole || "Untitled role", role.ctcPackage].filter(Boolean).join(" · ")}
                       </option>
                     ))}
                   </select>
@@ -199,7 +205,7 @@ export const DriveDetails = () => {
               <button type="button" onClick={() => navigate(`/campusdrive/${data.driveId}/edit`)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:h-9">
                 <Pencil size={14} /> Edit Drive
               </button>
-              <button type="button" onClick={() => downloadReport(data)} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600 sm:h-9">
+              <button type="button" onClick={() => void downloadReport(data)} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600 sm:h-9">
                 <Download size={14} /> Download Report
               </button>
             </div>
@@ -211,10 +217,7 @@ export const DriveDetails = () => {
           <StatusCard breakdown={data.statusBreakdown} />
         </div>
 
-        <div className="grid gap-3 lg:grid-cols-[1fr_1.05fr]">
-          <DepartmentCard departments={data.departments} />
-          <ScheduleCard schedule={data.schedule} />
-        </div>
+        <DriveInfoGrid overview={data} />
 
         <DriveTabs overview={data} activeTab={activeTab} onTabChange={setActiveTab} />
       </div>
@@ -223,9 +226,15 @@ export const DriveDetails = () => {
 };
 
 function FunnelCard({ funnel }: { funnel: DriveOverview["funnel"] }) {
+  const noActivity = funnel.length > 0 && funnel.every((step) => step.count === 0);
+
   return (
     <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
       <h2 className="text-sm font-bold text-slate-900 sm:text-base">Application &amp; Selection Overview</h2>
+      {funnel.length === 0 ? (
+        <EmptyNote title="No selection stages yet" message="Add a selection process to this role to track students through each round." />
+      ) : (
+      <>
       <div className="mt-4 overflow-x-auto pb-1">
         <div className="flex items-start justify-between gap-1 px-2" style={{ minWidth: `${funnel.length * 115}px` }}>
           {funnel.map((step, index) => {
@@ -250,6 +259,13 @@ function FunnelCard({ funnel }: { funnel: DriveOverview["funnel"] }) {
           })}
         </div>
       </div>
+      {noActivity && (
+        <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-center text-[10px] text-slate-500 sm:text-xs">
+          No eligible students or applications for this role yet. Counts update as students apply and move through the rounds.
+        </p>
+      )}
+      </>
+      )}
     </section>
   );
 }
@@ -261,8 +277,11 @@ function StatusCard({ breakdown }: { breakdown: DriveOverview["statusBreakdown"]
 
   return (
     <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
-      <h2 className="text-sm font-bold text-slate-900 sm:text-base">{breakdown.title}</h2>
-      <div className="mt-2 flex items-center justify-center gap-2 sm:justify-between sm:gap-4">
+      <h2 className="text-sm font-bold text-slate-900 sm:text-base">{breakdown.title || "Application Status"}</h2>
+      {breakdown.segments.length === 0 ? (
+        <EmptyNote title="No application statuses" message="Status counts will appear here once students apply for this role." />
+      ) : (
+      <div className="mt-2 flex flex-col items-center justify-center gap-2 sm:flex-row sm:justify-between sm:gap-4">
         <div className="relative flex shrink-0 items-center justify-center">
           <PieChart
             series={[{ data: slices.length ? slices : [{ id: 0, value: 1, label: "", color: "#eef1f6" }], innerRadius: 43, outerRadius: 80, paddingAngle: 1, cornerRadius: 1, arcLabel: () => "" }]}
@@ -290,8 +309,12 @@ function StatusCard({ breakdown }: { breakdown: DriveOverview["statusBreakdown"]
           {breakdown.withdrawn > 0 && (
             <p className="text-[10px] text-slate-400">{breakdown.withdrawn} withdrawn (not counted)</p>
           )}
+          {breakdown.total === 0 && (
+            <p className="pt-1 text-[10px] text-slate-400">No applications yet. The chart fills in as students apply.</p>
+          )}
         </div>
       </div>
+      )}
     </section>
   );
 }
@@ -315,12 +338,12 @@ function DepartmentCard({ departments }: { departments: DriveOverview["departmen
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={3} className="px-2 py-6 text-center text-slate-500">No students meet this role&apos;s criteria yet.</td>
+                <td colSpan={3} className="px-2 py-6 text-center text-slate-500">No departments or eligible students for this role yet.</td>
               </tr>
             )}
             {rows.map((row) => (
               <tr key={row.department.id ?? "none"} className="border-b border-slate-100 last:border-0">
-                <td className="px-2 py-1.5 font-medium text-slate-600">{row.department.name}</td>
+                <td className="px-2 py-1.5 font-medium text-slate-600">{row.department.name || "No department"}</td>
                 <td className="px-2 py-1.5">
                   <div className="flex items-center gap-2">
                     <span className="w-7 shrink-0 font-semibold text-slate-700">{row.eligible}</span>
@@ -339,19 +362,183 @@ function DepartmentCard({ departments }: { departments: DriveOverview["departmen
   );
 }
 
-function ScheduleCard({ schedule }: { schedule: DriveOverview["schedule"] }) {
+function InfoCard({ title, className = "", children }: { title: string; className?: string; children: ReactNode }) {
   return (
-    <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
-      <h2 className="text-sm font-bold text-slate-900 sm:text-base">Schedule</h2>
-      <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50/50 p-3 text-[10px] sm:text-xs">
-        {schedule.map((line) => (
-          <div key={line.label} className="flex items-start justify-between gap-3 border-b border-slate-100 py-1.5 last:border-0">
-            <span className="shrink-0 font-medium text-slate-400">{line.label}</span>
-            <span className="text-right font-semibold text-slate-700">{line.value}</span>
-          </div>
-        ))}
-      </div>
+    <section className={`min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4 ${className}`}>
+      <h2 className="text-sm font-bold text-slate-900 sm:text-base">{title}</h2>
+      <div className="mt-3 text-[10px] sm:text-xs">{children}</div>
     </section>
+  );
+}
+
+function FactGrid({ facts }: { facts: { label: string; value: ReactNode }[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {facts.map((fact) => (
+        <div key={fact.label} className="min-w-0 rounded-lg border border-slate-100 bg-slate-50/50 px-2.5 py-2">
+          <dt className="truncate font-medium text-slate-400">{fact.label}</dt>
+          <dd className="mt-0.5 wrap-break-word font-semibold text-slate-700">{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Chips({ items, tone, emptyMessage }: { items: { key: string; label: string }[]; tone: string; emptyMessage: string }) {
+  if (!items.length) return <p className="text-slate-400">{emptyMessage}</p>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((item) => (
+        <span key={item.key} className={`rounded-full px-2 py-0.5 text-[10px] font-semibold sm:text-[11px] ${tone}`}>
+          {item.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Empty / error placeholder used inside cards, so no card is ever blank. */
+function EmptyNote({ title, message, onRetry }: { title: string; message?: string; onRetry?: () => void }) {
+  return (
+    <div className="mt-3 flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/50 px-3 py-5 text-center">
+      <p className="text-[11px] font-semibold text-slate-600 sm:text-xs">{title}</p>
+      {message && <p className="mt-1 max-w-sm text-[10px] text-slate-400 sm:text-[11px]">{message}</p>}
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="mt-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-cyan-600 transition hover:border-cyan-300 sm:text-xs">
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+const SELECTION_PROCESS_LABEL = "Selection Process";
+const isBlank = (value: string | number | null | undefined) => value === null || value === undefined || String(value).trim() === "";
+const show = (value: string | number | null | undefined) => (isBlank(value) ? "Not specified" : value);
+
+// Schedule and job facts come from the overview; eligibility, skills and the JD
+// come from GET /api/drives/:id for the selected role. Cards are paired by
+// height (Department + Eligibility, Schedule + Skills/JD) so no row leaves a gap.
+function DriveInfoGrid({ overview }: { overview: DriveOverview }) {
+  const [showFullJd, setShowFullJd] = useState(false);
+  const { data: drive, isLoading, isError, refetch } = useGetDriveQuery(overview.driveId);
+  const role =
+    drive?.roles?.find((item) => String(item.id) === overview.roleId) ??
+    (drive?.roles?.length === 1 ? drive.roles[0] : undefined);
+
+  const departments = (role?.departments ?? []).map((item) => ({ key: getCatalogRecordId(item), label: item.name }));
+  const skills = (role?.skills ?? []).map((item) => ({ key: getCatalogRecordId(item), label: item.skill }));
+  const otherCriteria = (role?.otherCriteria ?? []).filter((item) => item.trim());
+  const jobDescription = role?.jobDescription?.trim();
+
+  const eligibilityFacts = [
+    { label: role?.degrees && role.degrees.length > 1 ? "Degrees" : "Degree", value: role?.degrees?.length ? role.degrees.join(", ") : null },
+    { label: "Graduation Year", value: role?.graduationYears?.length ? role.graduationYears.join(", ") : null },
+    { label: "Minimum CGPA", value: role?.minimumCgpa },
+    { label: "Maximum Backlogs", value: role?.maximumBacklogs },
+    ...(otherCriteria.length ? [{ label: "Other Criteria", value: otherCriteria.join(", ") }] : []),
+  ];
+  const hasEligibility = departments.length > 0 || eligibilityFacts.some((fact) => !isBlank(fact.value));
+
+  const schedule = overview.schedule ?? [];
+  const selectionProcess = overview.selectionProcess ?? [];
+  const scheduleFacts = schedule.filter((line) => line.label !== SELECTION_PROCESS_LABEL);
+  const selectionLine = schedule.find((line) => line.label === SELECTION_PROCESS_LABEL && !isBlank(line.value));
+
+  // Shared by the cards fed from GET /api/drives/:id.
+  const roleNote = isLoading ? (
+    <p className="py-5 text-center text-slate-400">Loading role details...</p>
+  ) : isError ? (
+    <EmptyNote title="Couldn't load the role details" message="The server couldn't be reached." onRetry={() => void refetch()} />
+  ) : !role ? (
+    <EmptyNote title="No details found for this role" message="It may have been removed from the drive. Refresh the page or edit the drive." />
+  ) : null;
+
+  return (
+    <>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <DepartmentCard departments={overview.departments} />
+        <InfoCard title="Eligibility">
+          {roleNote ??
+            (hasEligibility ? (
+              <div className="space-y-3">
+                <FactGrid facts={eligibilityFacts.map((fact) => ({ label: fact.label, value: show(fact.value) }))} />
+                <div>
+                  <p className="mb-1.5 font-medium text-slate-400">Departments</p>
+                  <Chips items={departments} tone="bg-cyan-50 text-cyan-700" emptyMessage="No departments specified." />
+                </div>
+              </div>
+            ) : (
+              <EmptyNote title="No eligibility criteria set" message="Every student can apply. Edit the drive to add degree, CGPA, backlog or department criteria." />
+            ))}
+        </InfoCard>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <InfoCard title="Schedule & Role">
+          {scheduleFacts.length === 0 && selectionProcess.length === 0 && !selectionLine ? (
+            <EmptyNote title="No schedule added yet" message="Edit the drive to add the date, venue and job details." />
+          ) : (
+            <div className="space-y-3">
+              {scheduleFacts.length > 0 && <FactGrid facts={scheduleFacts.map((line) => ({ label: line.label, value: show(line.value) }))} />}
+              <div>
+                <p className="mb-1.5 font-medium text-slate-400">{SELECTION_PROCESS_LABEL}</p>
+                {selectionProcess.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectionProcess.map((step, index) => (
+                      <span key={step.round} className="inline-flex items-center gap-1.5">
+                        <span className="rounded-md border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-700">
+                          <span className="text-cyan-600">R{step.round}</span> · {step.title || step.process}
+                        </span>
+                        {index < selectionProcess.length - 1 && <ArrowRight size={13} className="text-slate-300" />}
+                      </span>
+                    ))}
+                  </div>
+                ) : selectionLine ? (
+                  <p className="font-semibold text-slate-700">{selectionLine.value}</p>
+                ) : (
+                  <p className="text-slate-400">No selection rounds added.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </InfoCard>
+
+        <div className="flex min-w-0 flex-col gap-3">
+          <InfoCard title="Skills Required">
+            {roleNote ?? <Chips items={skills} tone="bg-violet-50 text-violet-700" emptyMessage="No skills listed for this role." />}
+          </InfoCard>
+          <InfoCard title="Job Description" className="flex-1">
+            {roleNote ?? (
+              <>
+                {jobDescription ? (
+                  <>
+                    <p className={`whitespace-pre-line leading-relaxed text-slate-600 ${showFullJd ? "" : "line-clamp-4"}`}>{jobDescription}</p>
+                    {jobDescription.length > 240 && (
+                      <button type="button" onClick={() => setShowFullJd((value) => !value)} className="mt-1 font-semibold text-cyan-600 hover:text-cyan-700">
+                        {showFullJd ? "Show less" : "Show more"}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  !role?.jdPdfUrl && <p className="text-slate-400">No job description or JD document added for this role.</p>
+                )}
+                {role?.jdPdfUrl && (
+                  <a
+                    href={role.jdPdfUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 transition hover:border-cyan-300 hover:text-cyan-600"
+                  >
+                    <ExternalLink size={13} /> View JD document
+                  </a>
+                )}
+              </>
+            )}
+          </InfoCard>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -366,7 +553,7 @@ function DriveTabs({
 }) {
   const group = (activeTab === SUMMARY_TAB ? "APPLIED" : activeTab) as DriveStudentGroup;
   // Also loaded on the summary tab, for the tab counts.
-  const { data: tabsData } = useGetDriveStudentsQuery({
+  const { data: tabsData, isLoading: tabsLoading, isError: tabsError, refetch: refetchTabs } = useGetDriveStudentsQuery({
     driveId: overview.driveId,
     roleId: overview.roleId,
     group,
@@ -388,6 +575,15 @@ function DriveTabs({
               {tab.count !== null ? ` (${tab.count})` : ""}
             </button>
           ))}
+          {tabsLoading && <span className="self-center pb-2 text-[10px] text-slate-400 sm:text-xs">Loading student lists...</span>}
+          {tabsError && !tabsData && (
+            <span className="self-center pb-2 text-[10px] text-rose-500 sm:text-xs">
+              Couldn&apos;t load student lists.{" "}
+              <button type="button" onClick={() => void refetchTabs()} className="font-semibold text-cyan-600 hover:text-cyan-700">
+                Try again
+              </button>
+            </span>
+          )}
         </div>
       </div>
       {activeTab === SUMMARY_TAB ? (
@@ -408,7 +604,7 @@ const summaryCell = (value: number, rate: number | null, color: string) => (
 function SummaryRow({ row, total = false }: { row: DriveDepartmentRow; total?: boolean }) {
   return (
     <tr className={total ? "bg-slate-50 font-bold text-slate-800" : "border-b border-slate-100 last:border-0"}>
-      <td className="px-2 py-2.5 font-medium text-slate-600">{row.department.name}</td>
+      <td className="px-2 py-2.5 font-medium text-slate-600">{row.department.name || (total ? "Total" : "No department")}</td>
       <td className="px-2 py-2.5 font-semibold text-slate-700">{row.eligible}</td>
       <td className="px-2 py-2.5">{summaryCell(row.applied, row.appliedRate, "text-emerald-600")}</td>
       <td className="px-2 py-2.5">{summaryCell(row.notApplied, row.notAppliedRate, "text-rose-500")}</td>
@@ -435,13 +631,13 @@ function ApplicationsSummary({ departments }: { departments: DriveOverview["depa
         <tbody>
           {departments.rows.length === 0 && (
             <tr>
-              <td colSpan={9} className="px-2 py-6 text-center text-slate-500">No eligible students or applications yet.</td>
+              <td colSpan={9} className="px-2 py-6 text-center text-slate-500">No eligible students or applications for this role yet.</td>
             </tr>
           )}
           {departments.rows.map((row) => (
             <SummaryRow key={row.department.id ?? "none"} row={row} />
           ))}
-          <SummaryRow row={departments.totals} total />
+          {departments.rows.length > 0 && departments.totals && <SummaryRow row={departments.totals} total />}
         </tbody>
       </table>
     </div>
@@ -539,18 +735,18 @@ function StudentRow({ row }: { row: DriveStudentRow }) {
   return (
     <tr className="border-b border-slate-100 last:border-0">
       <td className="px-2 py-2">
-        <p className="font-semibold text-slate-800">{student.name || "—"}</p>
-        <p className="text-[10px] text-slate-500">{student.email}</p>
+        <p className="font-semibold text-slate-800">{student.name || "Name not added"}</p>
+        {student.email && <p className="text-[10px] text-slate-500">{student.email}</p>}
         {!row.meetsCriteria && <p className="text-[10px] font-medium text-amber-600">No longer meets the criteria</p>}
       </td>
-      <td className="px-2 py-2 text-slate-600">{student.registrationNumber}</td>
-      <td className="px-2 py-2 text-slate-600">{student.department.name}</td>
+      <td className="px-2 py-2 text-slate-600">{student.registrationNumber || "—"}</td>
+      <td className="px-2 py-2 text-slate-600">{student.department?.name || "—"}</td>
       <td className="px-2 py-2 text-slate-600">{student.batch ?? "—"}</td>
       <td className="px-2 py-2 text-slate-600">{student.cgpa ?? "—"}</td>
       <td className="px-2 py-2 text-slate-600">{student.backlogs ?? "—"}</td>
       <td className="px-2 py-2">
         <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${row.status ? STATUS_TONES[row.status] : "bg-rose-50 text-rose-600"}`}>
-          {row.statusLabel}
+          {row.statusLabel || "Not applied"}
         </span>
         {row.status === "REJECTED" && row.rejectionReason && (
           <p className="mt-1 max-w-[180px] truncate text-[10px] text-rose-600" title={row.rejectionReason}>

@@ -1,19 +1,16 @@
-import { BriefcaseBusiness, Eye, GraduationCap, Info, Trophy } from "lucide-react";
+import { BriefcaseBusiness, Eye, GraduationCap, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type SkillRecord, useGetSkillsQuery } from "../../../redux/api";
 import { getCatalogRecordId, mergeCatalog } from "../../formHelpers";
 import { PageHeader } from "../shared/PageHeader";
-import { AwardsCard } from "./AwardsCard";
 import { BasicDetailsEditor } from "./BasicDetailsEditor";
-import { ExtracurricularsCard } from "./ExtracurricularsCard";
 import { InternshipsEditor } from "./InternshipsEditor";
 import { ProfileGroup } from "./ProfileGroup";
 import { ProfileLoadError, ProfileLoading } from "./ProfileStatus";
 import { ProjectsEditor } from "./ProjectsEditor";
 import { ResumeCard } from "./ResumeCard";
 import { SkillsEditor } from "./SkillsEditor";
-import { SportsPrizesCard } from "./SportsPrizesCard";
 import { useStudentProfileData } from "./useStudentProfileData";
 
 type ProfileResult = NonNullable<ReturnType<typeof useStudentProfileData>["result"]>;
@@ -67,7 +64,7 @@ function ProfileEditForm({ data }: { data: ProfileResult }) {
 
       <div className="flex items-center gap-2 rounded-xl border border-cyan-100 bg-cyan-50/80 px-4 py-3 text-xs font-medium text-cyan-700 shadow-sm">
         <Info size={16} className="shrink-0 text-cyan-500" />
-        Each section saves on its own. Resume and activities cannot be saved yet.
+        Each section saves on its own. Resume cannot be saved yet.
       </div>
 
       <ProfileGroup
@@ -113,18 +110,6 @@ function ProfileEditForm({ data }: { data: ProfileResult }) {
             isLoadingSkills={skillsQuery.isLoading}
             onSkillCreated={handleSkillCreated}
           />
-        </div>
-      </ProfileGroup>
-
-      <ProfileGroup
-        title="Activities & Recognition"
-        description="Showcase the achievements and involvement that make your profile stand out."
-        icon={Trophy}
-      >
-        <div className="grid items-stretch gap-4 xl:grid-cols-3">
-          <ExtracurricularsCard profile={draftProfile} onProfileChange={setDraftProfile} isEditing onNotice={setNotice} />
-          <SportsPrizesCard profile={draftProfile} onProfileChange={setDraftProfile} isEditing onNotice={setNotice} />
-          <AwardsCard profile={draftProfile} onProfileChange={setDraftProfile} isEditing onNotice={setNotice} />
         </div>
       </ProfileGroup>
     </div>

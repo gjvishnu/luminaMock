@@ -7,13 +7,17 @@ import {
   CircleCheckBig,
   Download,
   Eye,
+  LoaderCircle,
   Pencil,
   RotateCcw,
   Search,
   Trash2,
   TrendingUp,
+  TrendingDown,
+  Minus,
   Users,
   CalendarX,
+  type LucideIcon,
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
@@ -26,45 +30,28 @@ import {
   type DrivePagination,
   type DriveRecord,
   type DriveStatus,
+  type DriveSummaryCard,
   useDeleteDriveMutation,
   useGetCompaniesQuery,
+  useGetDriveSummaryQuery,
   useGetDrivesQuery,
+  useLazyGetDrivesQuery,
 } from "../redux/api";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
-const stats = [
-  {
-    title: "Total Drives",
-    value: "12",
-    growth: "20%",
-    icon: Building2,
-    bg: "bg-cyan-50",
-    iconColor: "text-cyan-600",
-  },
-  {
-    title: "Upcoming Drives",
-    value: "4",
-    growth: "33%",
-    icon: CalendarDays,
-    bg: "bg-blue-50",
-    iconColor: "text-blue-600",
-  },
-  {
-    title: "Applications",
-    value: "1,248",
-    growth: "18%",
-    icon: Users,
-    bg: "bg-sky-50",
-    iconColor: "text-sky-600",
-  },
-  {
-    title: "Completed Drives",
-    value: "6",
-    growth: "50%",
-    icon: CircleCheckBig,
-    bg: "bg-green-50",
-    iconColor: "text-green-600",
-  },
-];
+// Icon and colours of each summary card, by its key from GET /api/drives/summary.
+const CARD_STYLES: Record<DriveSummaryCard["key"], { icon: LucideIcon; bg: string; iconColor: string }> = {
+  TOTAL_DRIVES: { icon: Building2, bg: "bg-cyan-50", iconColor: "text-cyan-600" },
+  UPCOMING_DRIVES: { icon: CalendarDays, bg: "bg-blue-50", iconColor: "text-blue-600" },
+  APPLICATIONS: { icon: Users, bg: "bg-sky-50", iconColor: "text-sky-600" },
+  COMPLETED_DRIVES: { icon: CircleCheckBig, bg: "bg-green-50", iconColor: "text-green-600" },
+};
+
+const CHANGE_STYLES = {
+  up: { icon: TrendingUp, className: "text-green-600" },
+  down: { icon: TrendingDown, className: "text-red-500" },
+  flat: { icon: Minus, className: "text-slate-500" },
+} as const;
 
 type FilterOption = { value: string; label: string };
 
@@ -189,6 +176,52 @@ function getDateParams(filter: string) {
   return {};
 }
 
+function formatFullDate(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+}
+
+const toPercent = (part: number | undefined, whole: number | undefined) =>
+  whole && part !== undefined ? Math.round((part / whole) * 1000) / 10 : null;
+
+// One row per drive role, with the table's columns plus the drive's schedule.
+async function downloadDrivesExcel(drives: DriveRecord[]) {
+  const header = [
+    "Company", "Company Location", "Job Role", "Job Type", "Job Location", "CTC", "Drive Date", "Drive Time", "Venue",
+    "Registration End Date", "Eligible", "Applied", "Applied %", "Not Applied", "Not Applied %", "Status",
+  ];
+  const rows: ExcelRow[] = drives.map((drive) => {
+    const role = drive.roles?.[0];
+    const eligible = getDriveNumber(drive, ["eligibleStudents", "eligible", "eligibleCount"]);
+    const applied = getDriveNumber(drive, ["applications", "totalApplicants", "applied", "appliedCount"]);
+    const notApplied = getDriveNumber(drive, ["notApplied", "notAppliedCount"]);
+    const jobType = getRoleField(role, ["jobType"]);
+    const jobLocation = getRoleField(role, ["jobLocation"]);
+    return [
+      getCompanyName(drive),
+      typeof drive.company === "object" ? drive.company?.location ?? "" : "",
+      getRoleName(role),
+      typeof jobType === "string" ? prettyEnum(jobType) : "",
+      typeof jobLocation === "string" ? jobLocation : "",
+      formatCtc(getRoleCtc(role)),
+      formatFullDate(drive.driveDate),
+      drive.driveTime ?? "",
+      drive.venue ?? "",
+      formatFullDate(drive.registrationEndDate),
+      eligible ?? null,
+      applied ?? null,
+      toPercent(applied, eligible),
+      notApplied ?? null,
+      toPercent(notApplied, eligible),
+      prettyEnum(drive.status),
+    ];
+  });
+
+  await downloadExcel(`campus_drives_${new Date().toISOString().slice(0, 10)}`, [header, ...rows], { sheetName: "Campus Drives" });
+}
+
 export const CampusDrive = () => {
   const navigate = useNavigate();
   // Reports "View All" opens this page with ?companyId= to show one company's drives.
@@ -202,15 +235,38 @@ export const CampusDrive = () => {
   const [page, setPage] = useState(1);
 
   const { data: companies } = useGetCompaniesQuery();
-  const { data, error, isLoading, isFetching, refetch } = useGetDrivesQuery({
-    page,
-    pageSize: PAGE_SIZE,
+  const { data: summary, isLoading: summaryLoading, error: summaryError } = useGetDriveSummaryQuery(undefined, {
+    // Students apply from their own sessions, so reload the numbers each time the screen opens.
+    refetchOnMountOrArgChange: true,
+  });
+  const listParams = {
     search: appliedSearch || undefined,
     companyId: companyFilter === "All" ? undefined : companyFilter,
     status: statusFilter === "All" ? undefined : statusFilter as DriveStatus,
     jobType: jobTypeFilter === "All" ? undefined : jobTypeFilter as DriveJobType,
     ...getDateParams(dateFilter),
-  });
+  };
+  const { data, error, isLoading, isFetching, refetch } = useGetDrivesQuery({ ...listParams, page, pageSize: PAGE_SIZE });
+  const [fetchDrives] = useLazyGetDrivesQuery();
+  const [exporting, setExporting] = useState(false);
+
+  // Export: every drive role matching the search and filters (all pages), as an Excel file.
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const drives: DriveRecord[] = [];
+      for (let next = 1, pages = 1; next <= pages; next += 1) {
+        const result = await fetchDrives({ ...listParams, page: next, pageSize: 100 }).unwrap();
+        drives.push(...result.drives);
+        pages = result.pagination.totalPages;
+      }
+      await downloadDrivesExcel(drives);
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export campus drives. Please try again."));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // Deleting the last row of the last page leaves the current page out of range.
   const lastPage = Math.max(data?.pagination.totalPages ?? 1, 1);
@@ -253,22 +309,45 @@ export const CampusDrive = () => {
   return (
     <div>
       <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-2 sm:gap-3 xl:grid-cols-4">
-        {stats.map((item) => {
-          const Icon = item.icon;
+        {summaryLoading || summaryError || !summary
+          ? (Object.keys(CARD_STYLES) as DriveSummaryCard["key"][]).map((key) => (
+              <div key={key} className={`min-w-0 rounded-md border border-gray-200 bg-white px-1.5 py-2 shadow-sm sm:rounded-lg sm:px-3 sm:py-3 ${summaryLoading ? "animate-pulse" : ""}`}>
+                <div className="flex flex-col items-center gap-1.5 sm:flex-row sm:gap-3">
+                  <div className="h-6 w-6 shrink-0 rounded-md bg-slate-100 sm:h-10 sm:w-10 sm:rounded-lg" />
+                  <div className="w-full space-y-1.5">
+                    <div className="h-2 w-2/3 rounded bg-slate-100 sm:h-3" />
+                    {summaryError ? (
+                      <p className="text-[7px] text-slate-400 sm:text-[11px]">Couldn't load</p>
+                    ) : (
+                      <div className="h-3 w-1/3 rounded bg-slate-100 sm:h-5" />
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          : summary.cards.map((item) => {
+          const { icon: Icon, bg, iconColor } = CARD_STYLES[item.key];
+          const change = item.change ? CHANGE_STYLES[item.change.direction] : null;
+          const ChangeIcon = change?.icon;
 
           return (
-            <div key={item.title} className="min-w-0 rounded-md border border-gray-200 bg-white px-1.5 py-2 shadow-sm sm:rounded-lg sm:px-3 sm:py-3">
+            <div key={item.key} className="min-w-0 rounded-md border border-gray-200 bg-white px-1.5 py-2 shadow-sm sm:rounded-lg sm:px-3 sm:py-3">
               <div className="flex flex-col items-center text-center sm:flex-row sm:items-center sm:gap-3 sm:text-left">
-                <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md sm:h-10 sm:w-10 sm:rounded-lg ${item.bg}`}>
-                  <Icon size={13} className={`${item.iconColor} sm:h-5 sm:w-5`} />
+                <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md sm:h-10 sm:w-10 sm:rounded-lg ${bg}`}>
+                  <Icon size={13} className={`${iconColor} sm:h-5 sm:w-5`} />
                 </div>
                 <div className="min-w-0 w-full">
                   <p className="mt-1 truncate text-[7px] font-medium text-slate-500 sm:mt-0 sm:text-[12px]">{item.title}</p>
-                  <h3 className="mt-0.5 text-[14px] font-bold leading-none text-slate-800 sm:text-[22px]">{item.value}</h3>
+                  <h3 className="mt-0.5 text-[14px] font-bold leading-none text-slate-800 sm:text-[22px]">{item.value.toLocaleString("en-IN")}</h3>
                   <div className="mt-1 flex items-center justify-center gap-0.5 whitespace-nowrap text-[6px] text-slate-400 sm:justify-start sm:gap-1 sm:text-[10px]">
-                    <span className="hidden sm:inline">vs last Year</span>
-                    <TrendingUp size={8} className="text-green-500 sm:h-[11px] sm:w-[11px]" />
-                    <span className="font-semibold text-green-600">{item.growth}</span>
+                    {item.change && change && ChangeIcon ? (
+                      <>
+                        <ChangeIcon size={8} className={`${change.className} sm:h-[11px] sm:w-[11px]`} />
+                        <span className={`truncate font-semibold ${change.className}`}>{item.change.label}</span>
+                      </>
+                    ) : (
+                      <span className="truncate">{item.caption}</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -331,6 +410,8 @@ export const CampusDrive = () => {
           isFetching={isFetching}
           error={error}
           onRetry={refetch}
+          onExport={() => void handleExport()}
+          exporting={exporting}
           onOpen={(drive) => {
             const id = getDriveId(drive);
             // Each row is one job role; open the details on that role.
@@ -384,6 +465,8 @@ function DriveTable({
   isFetching,
   error,
   onRetry,
+  onExport,
+  exporting,
   onOpen,
   onEdit,
 }: {
@@ -395,6 +478,8 @@ function DriveTable({
   isFetching: boolean;
   error: unknown;
   onRetry: () => void;
+  onExport: () => void;
+  exporting: boolean;
   onOpen: (drive: DriveRecord) => void;
   onEdit: (drive: DriveRecord) => void;
 }) {
@@ -428,9 +513,14 @@ function DriveTable({
           <h2 className="text-xs font-semibold text-slate-900 sm:text-base">Campus Drives</h2>
           {isFetching && !isLoading && <p className="mt-0.5 text-[10px] text-slate-400">Refreshing live data...</p>}
         </div>
-        <button type="button" className="flex items-center gap-1.5 rounded-md border border-cyan-300 px-2.5 py-1.5 text-[10px] font-medium text-cyan-600 hover:bg-cyan-50 sm:gap-2 sm:rounded-lg sm:px-3 sm:py-2 sm:text-sm">
-          <Download size={13} className="sm:h-4 sm:w-4" />
-          Export
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exporting || total === 0}
+          className="flex items-center gap-1.5 rounded-md border border-cyan-300 px-2.5 py-1.5 text-[10px] font-medium text-cyan-600 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:rounded-lg sm:px-3 sm:py-2 sm:text-sm"
+        >
+          {exporting ? <LoaderCircle size={13} className="animate-spin sm:h-4 sm:w-4" /> : <Download size={13} className="sm:h-4 sm:w-4" />}
+          {exporting ? "Exporting..." : "Export"}
         </button>
       </div>
 

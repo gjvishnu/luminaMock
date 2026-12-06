@@ -90,10 +90,11 @@ export function FieldError({ message }: { message?: string }) {
 }
 
 export function InputField({
-  label, placeholder, required = false, uppercase = false, maxLength, type = "text", disabled = false, value, onChange, error,
+  label, placeholder, required = false, uppercase = false, maxLength, type = "text", disabled = false, value, onChange, error, min, max, inputMode,
 }: {
   label: string; placeholder: string; required?: boolean; uppercase?: boolean; maxLength?: number;
-  type?: string; disabled?: boolean;
+  type?: string; disabled?: boolean; min?: string; max?: string;
+  inputMode?: "numeric" | "decimal";
   value?: string; onChange?: (value: string) => void;
   error?: string;
 }) {
@@ -116,6 +117,9 @@ export function InputField({
         disabled={disabled}
         onChange={(e) => handleChange(e.target)}
         maxLength={maxLength}
+        min={min}
+        max={max}
+        inputMode={inputMode}
         placeholder={placeholder}
         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 disabled:bg-slate-100 disabled:text-slate-500"
       />

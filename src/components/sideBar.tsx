@@ -24,7 +24,8 @@ type MenuItem = {
 };
 
 type MenuSection = {
-  title: string;
+  /** Section heading; leave out to show the items without one. */
+  title?: string;
   items: MenuItem[];
 };
 
@@ -63,7 +64,6 @@ const adminMenuSections: MenuSection[] = officerMenuSections.map((section) =>
 
 const studentMenuSections: MenuSection[] = [
   {
-    title: "MAIN",
     items: [
       { label: "Dashboard", icon: LayoutDashboard, route: "dashboard" },
       { label: "Jobs", icon: BriefcaseBusiness, route: "jobs" },
@@ -125,9 +125,9 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
       </div>
 
       <nav className="mt-7 flex-1" aria-label={`${role === "student" ? "Student" : "Placement officer"} navigation`}>
-        {menuSections.map((section) => (
-          <div key={section.title} className="mb-7">
-            <p className="mb-3 text-[10px] font-bold tracking-wide text-gray-500">{section.title}</p>
+        {menuSections.map((section, index) => (
+          <div key={section.title ?? index} className="mb-7">
+            {section.title && <p className="mb-3 text-[10px] font-bold tracking-wide text-gray-500">{section.title}</p>}
             <div className="space-y-1">
               {section.items.map((item) => {
                 const Icon = item.icon;

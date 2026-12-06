@@ -77,6 +77,16 @@ function toBody(fields: Fields) {
   };
 }
 
+// Same rule as the backend: letters (any language), spaces, dots, apostrophes and hyphens; no digits.
+const NAME_PATTERN = /^\p{L}[\p{L}\p{M}\s.'-]*$/u;
+
+function getNameError(value: string) {
+  const name = value.trim();
+  if (!name) return undefined;
+  if (!NAME_PATTERN.test(name)) return "Name can contain only letters, spaces, dots, apostrophes and hyphens.";
+  return undefined;
+}
+
 // Backend accepts a number from 0 to 10 with at most 2 decimal places.
 function getCgpaError(value: string) {
   const cgpa = value.trim();
@@ -121,6 +131,8 @@ export function BasicDetailsEditor({
   const handleSave = async () => {
     const missing = (Object.keys(fieldMessages) as (keyof typeof fieldMessages)[]).filter((field) => !fields[field].trim());
     const nextErrors: Partial<Record<keyof Fields, string>> = Object.fromEntries(missing.map((field) => [field, fieldMessages[field]]));
+    const nameError = getNameError(fields.name);
+    if (nameError) nextErrors.name = nameError;
     const cgpaError = getCgpaError(fields.cgpa);
     if (cgpaError) nextErrors.cgpa = cgpaError;
     // Backend accepts a whole number of 0 or more; the input already strips non-digits.
@@ -165,7 +177,10 @@ export function BasicDetailsEditor({
     <ProfileSection title="Basic Details" icon={UserRound}>
       <div className="grid gap-x-4 gap-y-3 text-xs sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <InputField label="Student Name" required placeholder="Enter your full name" value={fields.name} maxLength={150} onChange={(value) => setField("name", value)} error={errors.name} />
+          <InputField label="Student Name" required placeholder="Enter your full name" value={fields.name} maxLength={150} onChange={(value) => {
+              setField("name", value);
+              setErrors((current) => ({ ...current, name: getNameError(value) }));
+            }} error={errors.name} />
         </div>
 
         <div>

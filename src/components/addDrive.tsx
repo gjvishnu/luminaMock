@@ -39,10 +39,11 @@ import {
   useGetDegreesQuery,
   useGetDepartmentsQuery,
   useGetSkillsQuery,
+  useUpdateCompanyMutation,
   useUpdateDriveMutation,
   useUpdateDriveRoleMutation,
 } from "../redux/api";
-import { type CatalogModalKind, CatalogModal, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker, type DropdownOption } from "./formFields";
+import { type CatalogModalKind, CatalogModal, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker } from "./formFields";
 import { getCatalogRecordId, getCatalogRecordLabel, getChangedFields, mergeCatalog } from "./formHelpers";
 
 type JdFile = {
@@ -68,7 +69,7 @@ type RoleSection = {
   batch: string;
   minimumCgpa: string;
   maximumBacklogs: string;
-  degree: string;
+  degrees: string[];
   otherCriteria: string;
   // Role Details
   jobDescription: string;
@@ -107,7 +108,7 @@ const defaultRoleSection = (): RoleSection => ({
   batch: "",
   minimumCgpa: "",
   maximumBacklogs: "",
-  degree: "",
+  degrees: [],
   otherCriteria: "",
   jobDescription: "",
   jdFile: null,
@@ -116,6 +117,32 @@ const defaultRoleSection = (): RoleSection => ({
 
 const toDateInput = (value?: string | null) => value?.slice(0, 10) ?? "";
 const toDateTime = (value: string) => `${value}T00:00:00.000Z`;
+// Local YYYY-MM-DD, the format a date input uses.
+const todayInput = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+// Date rules shared by the live checks and the review step. The server also rejects a
+// registration end date after the drive date.
+function getDriveDateErrors(driveDate: string, registrationEndDate: string, status: string) {
+  const errors: Record<string, string> = {};
+  if (driveDate && status === "UPCOMING" && driveDate < todayInput()) {
+    errors.driveDate = "An upcoming drive cannot have a past date. Change the date or the status.";
+  }
+  if (driveDate && registrationEndDate && registrationEndDate > driveDate) {
+    errors.registrationEndDate = "Registration end date cannot be after the drive date.";
+  }
+  return errors;
+}
+
+// Number inputs keep only what the field can hold, so letters never get in.
+const digitsOnly = (value: string) => value.replace(/\D/g, "");
+const decimalOnly = (value: string) => {
+  const [whole, ...fraction] = value.replace(/[^\d.]/g, "").split(".");
+  return fraction.length > 0 ? `${whole}.${fraction.join("").slice(0, 2)}` : whole;
+};
+
 const toText = (value?: string | number | null) => (value === null || value === undefined ? "" : String(value));
 
 function toRoleSection(role: DriveDetailRole): RoleSection {
@@ -132,7 +159,7 @@ function toRoleSection(role: DriveDetailRole): RoleSection {
     batch: (role.graduationYears ?? []).join(", "),
     minimumCgpa: toText(role.minimumCgpa),
     maximumBacklogs: toText(role.maximumBacklogs),
-    degree: toText(role.degree),
+    degrees: role.degrees ?? [],
     otherCriteria: (role.otherCriteria ?? []).join(", "),
     jobDescription: toText(role.jobDescription),
     jdFile: role.jdPdfUrl
@@ -153,7 +180,7 @@ function toRolePayload(role: RoleSection): CreateDriveRoleRequest {
     graduationYears: role.batch.split(", ").map(Number),
     minimumCgpa: Number(role.minimumCgpa),
     maximumBacklogs: Number(role.maximumBacklogs),
-    degree: role.degree,
+    degrees: role.degrees,
     otherCriteria: role.otherCriteria.trim() ? [role.otherCriteria.trim()] : [],
     jobDescription: role.jobDescription.trim() || undefined,
     jdPdfUrl: role.jdFile && !isLocalFile(role.jdFile) ? role.jdFile.url : null,
@@ -204,7 +231,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const [companyId, setCompanyId] = useState(drive?.companyId ?? "");
   const [companyName, setCompanyName] = useState(drive?.company?.name ?? "");
   const [companyWebsite, setCompanyWebsite] = useState(drive?.company?.website ?? "");
-  const [aboutCompany, setAboutCompany] = useState("");
+  const [aboutCompany, setAboutCompany] = useState(drive?.company?.description ?? "");
   const [driveDate, setDriveDate] = useState(toDateInput(drive?.driveDate));
   const [driveTime, setDriveTime] = useState(drive?.driveTime ?? "");
   const [venue, setVenue] = useState(drive?.venue ?? "");
@@ -222,6 +249,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const skillsQuery = useGetSkillsQuery();
   const degreesQuery = useGetDegreesQuery();
   const [createCompany, { isLoading: isCreatingCompany }] = useCreateCompanyMutation();
+  const [updateCompany] = useUpdateCompanyMutation();
   const [createDepartment, { isLoading: isCreatingDepartment }] = useCreateDepartmentMutation();
   const [createDrive] = useCreateDriveMutation();
   const [updateDrive] = useUpdateDriveMutation();
@@ -231,12 +259,14 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const [createSkill, { isLoading: isCreatingSkill }] = useCreateSkillMutation();
   const [createDegree, { isLoading: isCreatingDegree }] = useCreateDegreeMutation();
   // Only active companies, degrees, departments and skills can be picked on this screen.
-  // A company or degree already on the drive still shows, since its dropdown uses selectedLabel.
+  // A company already on the drive still shows, since its dropdown uses selectedLabel.
   const companies = (companiesQuery.data ?? []).filter(isActive);
-  // Drives store the degree name as text.
-  const degreeOptions = (degreesQuery.data ?? [])
-    .filter(isActive)
-    .map((degree) => ({ value: degree.degreeName, label: degree.degreeName }));
+  // Drives store degree names as text, so each name is also its id. Degrees the drive being
+  // edited already uses are kept, even if inactive, so they stay selected.
+  const degreeOptions: DepartmentRecord[] = [...new Set([
+    ...(degreesQuery.data ?? []).filter(isActive).map((degree) => degree.degreeName),
+    ...(drive?.roles ?? []).flatMap((role) => role.degrees ?? []),
+  ])].map((name) => ({ id: name, name }));
   // Departments and skills the drive being edited already uses are kept, even if
   // inactive, so existing selections keep their labels and are not silently dropped.
   const departments = mergeCatalog((departmentsQuery.data ?? []).filter(isActive), drive?.roles?.flatMap((role) => role.departments ?? []) ?? []);
@@ -266,6 +296,11 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   // What the server currently holds, so edits send only what changed and a
   // retry after a partial failure does not repeat finished steps.
   const savedDriveFieldsRef = useRef(driveFields);
+  // Website and About Company belong to the company record, saved through the companies API.
+  const savedCompanyRef = useRef({
+    website: (drive?.company?.website ?? "").trim(),
+    description: (drive?.company?.description ?? "").trim(),
+  });
   const savedRolesRef = useRef(new Map(roleSections.map((role) => [role.id, toRolePayload(role)])));
 
   // Clean up object URLs on unmount
@@ -336,10 +371,32 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     });
   };
 
+  // Date mistakes show as soon as a date or the status changes, not only on review.
+  const updateDriveDates = (patch: { driveDate?: string; registrationEndDate?: string; status?: string }) => {
+    const next = { driveDate, registrationEndDate, status: driveStatus, ...patch };
+    if (patch.driveDate !== undefined) setDriveDate(patch.driveDate);
+    if (patch.registrationEndDate !== undefined) setRegistrationEndDate(patch.registrationEndDate);
+    if (patch.status !== undefined) setDriveStatus(patch.status);
+    const dateErrors = getDriveDateErrors(next.driveDate, next.registrationEndDate, next.status);
+    setFieldErrors((previous) => {
+      const updated = { ...previous };
+      // A "required" error stays until the field is filled.
+      if (next.driveDate) delete updated.driveDate;
+      if (next.registrationEndDate) delete updated.registrationEndDate;
+      if (next.status) delete updated.driveStatus;
+      return { ...updated, ...dateErrors };
+    });
+  };
+
   const handleCompanySelect = (company: CompanyRecord) => {
     setCompanyId(getCompanyId(company));
     setCompanyName(company.name);
     setCompanyWebsite(company.website ?? "");
+    setAboutCompany(company.description ?? "");
+    savedCompanyRef.current = {
+      website: (company.website ?? "").trim(),
+      description: (company.description ?? "").trim(),
+    };
     clearFieldError("companyId");
   };
 
@@ -400,8 +457,11 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       } else if (catalogModal === "degree") {
         const degree = await createDegree({ degreeName: catalogName.trim() }).unwrap();
         if (catalogRoleId) {
-          updateRole(catalogRoleId, { degree: degree.degreeName });
-          clearFieldError(`role:${catalogRoleId}.degree`);
+          // Added to the role's selected degrees.
+          setRoleSections((prev) => prev.map((r) => (
+            r.id === catalogRoleId ? { ...r, degrees: [...new Set([...r.degrees, degree.degreeName])] } : r
+          )));
+          clearFieldError(`role:${catalogRoleId}.degrees`);
         }
         toast.success("Degree added and selected.");
       }
@@ -426,6 +486,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     if (!venue.trim()) addError("venue", "Venue is required.");
     if (!registrationEndDate) addError("registrationEndDate", "Registration end date is required.");
     if (!driveStatus) addError("driveStatus", "Drive status is required.");
+    Object.entries(getDriveDateErrors(driveDate, registrationEndDate, driveStatus)).forEach(([field, message]) => addError(field, message));
 
     roleSections.forEach((role, index) => {
       const prefix = roleSections.length > 1 ? `Role ${index + 1}: ` : "";
@@ -434,14 +495,19 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       if (!role.jobLocation.trim()) addError(field("jobLocation"), `${prefix}Job location is required.`);
       if (!role.jobType) addError(field("jobType"), `${prefix}Job type is required.`);
       if (!role.ctc.trim()) addError(field("ctc"), `${prefix}CTC / package is required.`);
-      if (!role.openings || !Number.isInteger(Number(role.openings)) || Number(role.openings) <= 0) {
-        addError(field("openings"), `${prefix}Enter a valid number of openings.`);
+      else if (!/\d/.test(role.ctc)) addError(field("ctc"), `${prefix}CTC must include an amount, e.g. 6.5 LPA.`);
+      if (!/^\d+$/.test(role.openings) || Number(role.openings) < 1 || Number(role.openings) > 100000) {
+        addError(field("openings"), `${prefix}Enter the number of openings as a whole number from 1 to 100000.`);
       }
       if (role.departments.length === 0) addError(field("departments"), `${prefix}Select at least one department.`);
       if (!role.batch) addError(field("batch"), `${prefix}Graduation year is required.`);
-      if (!role.minimumCgpa || !Number.isFinite(Number(role.minimumCgpa))) addError(field("minimumCgpa"), `${prefix}Enter a valid minimum CGPA.`);
-      if (!role.maximumBacklogs || !Number.isFinite(Number(role.maximumBacklogs))) addError(field("maximumBacklogs"), `${prefix}Enter maximum backlogs.`);
-      if (!role.degree.trim()) addError(field("degree"), `${prefix}Degree is required.`);
+      if (!/^\d{1,2}(\.\d{1,2})?$/.test(role.minimumCgpa) || Number(role.minimumCgpa) > 10) {
+        addError(field("minimumCgpa"), `${prefix}Enter a minimum CGPA between 0 and 10 (up to 2 decimals).`);
+      }
+      if (!/^\d+$/.test(role.maximumBacklogs) || Number(role.maximumBacklogs) > 100) {
+        addError(field("maximumBacklogs"), `${prefix}Enter maximum backlogs as a whole number from 0 to 100.`);
+      }
+      if (role.degrees.length === 0) addError(field("degrees"), `${prefix}Select at least one degree.`);
       if (role.selectionProcesses.length === 0) addError(field("selectionProcesses"), `${prefix}Select at least one selection process.`);
       if (role.skills.length === 0) addError(field("skills"), `${prefix}Select at least one skill.`);
       // PATCH /api/drives/:id/roles/:roleId rejects a blank jobDescription.
@@ -492,10 +558,24 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     }
   };
 
+  // Sends the website and About Company to the selected company when either was changed.
+  const saveCompanyDetails = async () => {
+    const details = { website: companyWebsite.trim(), description: aboutCompany.trim() };
+    const saved = savedCompanyRef.current;
+    if (!companyId || (details.website === saved.website && details.description === saved.description)) return;
+
+    await updateCompany({
+      companyId,
+      body: { website: details.website || null, description: details.description || null },
+    }).unwrap();
+    savedCompanyRef.current = details;
+  };
+
   const handleSaveDrive = async () => {
     setIsSaving(true);
 
     try {
+      await saveCompanyDetails();
       if (drive) {
         await updateExistingDrive(String(drive.id));
         toast.success("Campus Drive updated successfully!");
@@ -538,8 +618,9 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
         </span>
       </div>
 
-      {/* Page Title & Action Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Page Title & Action Buttons: stays at the top while the page scrolls.
+          The negative margins cancel the app shell's padding so the bar spans its full width. */}
+      <div className="sticky -top-5 z-30 -mx-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 bg-[#f8fafd]/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-7 lg:px-7">
         <div className="flex items-center gap-3">
           {isPreviewMode && (
             <button
@@ -566,15 +647,33 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
           </div>
         </div>
 
-        {!isPreviewMode && (
+        <div className="flex items-center gap-3">
+          {isPreviewMode ? (
+            <button
+              type="button"
+              onClick={() => setIsPreviewMode(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500 bg-white px-5 py-2.5 text-xs font-semibold text-cyan-500 shadow-sm transition hover:bg-cyan-50"
+            >
+              <Pencil size={15} />
+              Edit
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate("/campusdrive")}
+              className="rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => navigate("/campusdrive")}
-            className="rounded-lg border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            onClick={isPreviewMode ? () => setIsConfirmOpen(true) : handleReviewDrive}
+            className="rounded-lg bg-cyan-500 px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600"
           >
-            Cancel
+            {saveLabel}
           </button>
-        )}
+        </div>
       </div>
 
       {/* --- PREVIEW MODE --- */}
@@ -667,7 +766,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                   </div>
 
                   <div>
-                    <PreviewField label="Degree" value={role.degree} onEdit={() => handleEditField(`role:${role.id}.degree`)} />
+                    <PreviewField label="Degree" value={role.degrees.join(", ")} onEdit={() => handleEditField(`role:${role.id}.degrees`)} />
                   </div>
                   <div className="md:col-span-2 lg:col-span-3">
                     <PreviewField label="Other Criteria" value={role.otherCriteria} onEdit={() => handleEditField(`role:${role.id}.otherCriteria`)} />
@@ -701,24 +800,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
             </section>
           ))}
 
-          {/* Footer Action Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setIsPreviewMode(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500 bg-white px-5 py-2.5 text-xs font-semibold text-cyan-500 shadow-sm transition hover:bg-cyan-50"
-            >
-              <Pencil size={15} />
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsConfirmOpen(true)}
-              className="rounded-lg bg-cyan-500 px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600"
-            >
-              {saveLabel}
-            </button>
-          </div>
         </div>
       ) : (
         /* --- EDIT MODE --- */
@@ -769,7 +850,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
 
               {/* Row 2: Drive Date | Drive Time */}
               <div className="lg:col-span-4" data-field="driveDate">
-                <DateField label="Drive Date" required placeholder="Select date" value={driveDate} onChange={(value) => { setDriveDate(value); clearFieldError("driveDate"); }} error={fieldErrors.driveDate} />
+                <DateField label="Drive Date" required placeholder="Select date" min={driveStatus === "UPCOMING" ? todayInput() : undefined} value={driveDate} onChange={(value) => updateDriveDates({ driveDate: value })} error={fieldErrors.driveDate} />
               </div>
               <div className="lg:col-span-4" data-field="driveTime">
                 <TimeField label="Drive Time" required placeholder="Select time" value={driveTime} onChange={(value) => { setDriveTime(value); clearFieldError("driveTime"); }} error={fieldErrors.driveTime} />
@@ -780,7 +861,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                 <InputField label="Venue" required placeholder="Enter venue" value={venue} onChange={(value) => { setVenue(value); clearFieldError("venue"); }} error={fieldErrors.venue} />
               </div>
               <div className="lg:col-span-4" data-field="registrationEndDate">
-                <DateField label="Registration End Date" required placeholder="Select date" value={registrationEndDate} onChange={(value) => { setRegistrationEndDate(value); clearFieldError("registrationEndDate"); }} error={fieldErrors.registrationEndDate} />
+                <DateField label="Registration End Date" required placeholder="Select date" max={driveDate || undefined} value={registrationEndDate} onChange={(value) => updateDriveDates({ registrationEndDate: value })} error={fieldErrors.registrationEndDate} />
               </div>
               <div className="lg:col-span-2" data-field="driveStatus">
                 <SelectField
@@ -789,7 +870,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                   placeholder="Select an option"
                   options={isEditMode ? editDriveStatusOptions : driveStatusOptions}
                   value={driveStatus}
-                  onChange={(value) => { setDriveStatus(value); clearFieldError("driveStatus"); }}
+                  onChange={(value) => updateDriveDates({ status: value })}
                   error={fieldErrors.driveStatus}
                 />
               </div>
@@ -820,16 +901,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
             />
           ))}
 
-          {/* Footer Action Button */}
-          <div className="flex items-center justify-end pt-2">
-            <button
-              type="button"
-              onClick={handleReviewDrive}
-              className="rounded-lg bg-cyan-500 px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600"
-            >
-              {saveLabel}
-            </button>
-          </div>
         </div>
       )}
 
@@ -969,7 +1040,7 @@ function RoleSectionCard({
   departments: DepartmentRecord[];
   skillsLoading: boolean;
   departmentsLoading: boolean;
-  degreeOptions: DropdownOption[];
+  degreeOptions: DepartmentRecord[];
   degreesLoading: boolean;
   onAddSkill: () => void;
   onAddDepartment: () => void;
@@ -1056,7 +1127,7 @@ function RoleSectionCard({
           </div>
           <div data-field={errorKey("ctc")}>
             <InputField
-              label="CTC / Package" required placeholder="Enter ctc / package"
+              label="CTC / Package" required placeholder="e.g. 6.5 LPA"
               value={role.ctc} onChange={(v) => updateField({ ctc: v }, "ctc")} error={errors[errorKey("ctc")]}
             />
           </div>
@@ -1076,7 +1147,7 @@ function RoleSectionCard({
           <div data-field={errorKey("openings")}>
             <InputField
               label="Number of Openings" required placeholder="Enter number of openings"
-              value={role.openings} onChange={(v) => updateField({ openings: v }, "openings")} error={errors[errorKey("openings")]}
+              inputMode="numeric" maxLength={6} value={role.openings} onChange={(v) => updateField({ openings: digitsOnly(v) }, "openings")} error={errors[errorKey("openings")]}
             />
           </div>
         </div>
@@ -1109,28 +1180,26 @@ function RoleSectionCard({
           <div data-field={errorKey("minimumCgpa")}>
             <InputField
               label="Minimum CGPA" required placeholder="Enter minimum cgpa"
-              value={role.minimumCgpa} onChange={(v) => updateField({ minimumCgpa: v }, "minimumCgpa")} error={errors[errorKey("minimumCgpa")]}
+              inputMode="decimal" maxLength={5} value={role.minimumCgpa} onChange={(v) => updateField({ minimumCgpa: decimalOnly(v) }, "minimumCgpa")} error={errors[errorKey("minimumCgpa")]}
             />
           </div>
           <div data-field={errorKey("maximumBacklogs")}>
             <InputField
               label="Maximum Backlogs" required placeholder="e.g. 0"
-              value={role.maximumBacklogs} onChange={(v) => updateField({ maximumBacklogs: v }, "maximumBacklogs")} error={errors[errorKey("maximumBacklogs")]}
+              inputMode="numeric" maxLength={3} value={role.maximumBacklogs} onChange={(v) => updateField({ maximumBacklogs: digitsOnly(v) }, "maximumBacklogs")} error={errors[errorKey("maximumBacklogs")]}
             />
           </div>
-          <div data-field={errorKey("degree")}>
-            <SearchableDropdown
+          <div data-field={errorKey("degrees")}>
+            <SkillsPicker
               label="Degree"
-              noun="degrees"
-              placeholder="Select a degree"
-              addLabel="Add degree"
+              value={role.degrees}
+              onChange={(v) => updateField({ degrees: v }, "degrees")}
               options={degreeOptions}
-              value={role.degree}
-              selectedLabel={role.degree}
               isLoading={degreesLoading}
-              onSelect={(v) => updateField({ degree: v }, "degree")}
-              onAdd={onAddDegree}
-              error={errors[errorKey("degree")]}
+              onAddOption={onAddDegree}
+              addLabel="Add degree"
+              required
+              error={errors[errorKey("degrees")]}
             />
           </div>
           <div data-field={errorKey("otherCriteria")}>
@@ -1261,9 +1330,9 @@ function SelectField({
 }
 
 function DateField({
-  label, placeholder, required = false, value, onChange, error,
+  label, placeholder, required = false, value, onChange, error, min, max,
 }: {
-  label: string; placeholder: string; required?: boolean;
+  label: string; placeholder: string; required?: boolean; min?: string; max?: string;
   value?: string; onChange?: (value: string) => void;
   error?: string;
 }) {
@@ -1288,6 +1357,8 @@ function DateField({
           onClick={openDatePicker}
           onBlur={(e) => { if (!e.target.value) e.target.type = "text"; }}
           value={value}
+          min={min}
+          max={max}
           onChange={onChange ? (e) => onChange(e.target.value) : undefined}
           placeholder={placeholder}
           className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"

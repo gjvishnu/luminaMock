@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { toast } from "material-react-toastify";
 import { PieChart } from "@mui/x-charts/PieChart";
 import { useMediaQuery } from "@mui/material";
 import {
@@ -28,8 +29,12 @@ import {
   type StudentResumeInfo,
   useGetStudentFilterOptionsQuery,
   useGetStudentInsightsQuery,
-  useGetStudentsQuery,
+  useGetStudentsPageQuery,
+  useLazyGetStudentsPageQuery,
 } from "../redux/api";
+import { Pagination } from "./student/shared/Pagination";
+import { StudentAttentionModal } from "./studentAttentionModal";
+import { downloadExcel, excelNumber, type ExcelRow } from "./exportExcel";
 
 type FilterOption = { value: string; label: string };
 
@@ -44,14 +49,45 @@ const EMPTY_FILTERS = {
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+// Hand-picked, clearly different colours for the first departments.
 const DEPARTMENT_COLORS = [
-  "#3B82F6",
-  "#45C484",
-  "#FDBA2D",
-  "#9467C7",
-  "#ED7181",
-  "#3BAFD1",
+  "#3B82F6", // blue
+  "#45C484", // green
+  "#FDBA2D", // amber
+  "#9467C7", // purple
+  "#ED7181", // rose
+  "#3BAFD1", // sky
+  "#F97316", // orange
+  "#0F766E", // dark teal
+  "#6366F1", // indigo
+  "#EC4899", // pink
+  "#84CC16", // lime
+  "#B91C1C", // dark red
+  "#A16207", // mustard
+  "#1E3A8A", // navy
+  "#D946EF", // fuchsia
+  "#64748B", // slate
+  "#78350F", // brown
+  "#4D7C0F", // olive
 ];
+
+// Every department gets its own colour: past the list, hues are spread by the golden angle
+// so they never repeat.
+function getDepartmentColor(index: number): string {
+  if (index < DEPARTMENT_COLORS.length) return DEPARTMENT_COLORS[index];
+  const step = index - DEPARTMENT_COLORS.length;
+  const hue = Math.round((step * 137.508) % 360);
+  const lightness = [45, 60, 35][step % 3];
+  return `hsl(${hue}, 65%, ${lightness}%)`;
+}
+
+// Count badge colours of the Need Attention popup's tabs, matching the card.
+const ATTENTION_BADGE_CLASSES = {
+  danger: "bg-red-50 text-red-600",
+  warning: "bg-orange-50 text-orange-600",
+  purple: "bg-cyan-50 text-cyan-600",
+  blue: "bg-blue-50 text-blue-600",
+} as const;
 
 // Icon and color of each "Need Attention" item, by its key from GET /api/students/insights.
 const ATTENTION_STYLES: Record<
@@ -174,14 +210,14 @@ export const Students = () => {
     ...(selected.batch ? { batch: Number(selected.batch) } : {}),
   });
 
-  // One color per department; the palette repeats when there are more departments.
+  // A different colour for every department.
   const departmentData = (insights?.departmentWiseEligible.departments ?? []).map(
     (department, index) => ({
       id: department.id ?? `no-department-${index}`,
       value: department.eligible,
       label: department.name,
       percentage: department.percentage,
-      color: DEPARTMENT_COLORS[index % DEPARTMENT_COLORS.length],
+      color: getDepartmentColor(index),
     }),
   );
 
@@ -198,6 +234,10 @@ export const Students = () => {
     : insightsLoading
       ? "loading"
       : "ready";
+  // Need Attention popup: the item whose students are shown, or null when closed.
+  const [attentionModalKey, setAttentionModalKey] = useState<StudentAttentionKey | null>(null);
+  const closeAttentionModal = useCallback(() => setAttentionModalKey(null), []);
+
   const retryInsights = () => {
     void refetchInsights();
   };
@@ -570,34 +610,6 @@ export const Students = () => {
               </div>
             </div>
             )}
-
-            {/* FOOTER */}
-            <div
-              className="
-        mt-1.5
-        border-t
-        border-gray-100
-        pt-2
-        max-sm:mt-1
-        max-sm:pt-1
-      "
-            >
-              <button
-                className="
-          flex
-          items-center
-          gap-1
-          text-[10px]
-          font-medium
-          text-blue-600
-          hover:text-blue-700
-          max-sm:text-[7px]
-        "
-              >
-                View full report
-                <ArrowRight size={12} className="max-sm:h-2.5 max-sm:w-2.5" />
-              </button>
-            </div>
           </div>
 
           {/* NEED ATTENTION - RIGHT */}
@@ -628,8 +640,11 @@ export const Students = () => {
                 const Icon = item.icon;
 
                 return (
-                  <div
+                  <button
                     key={item.key}
+                    type="button"
+                    onClick={() => setAttentionModalKey(item.key)}
+                    title={`View ${item.title.toLowerCase()} students`}
                     className="
               flex
               min-h-[54px]
@@ -642,6 +657,12 @@ export const Students = () => {
               px-2
               py-1.5
               shadow-[0_1px_3px_rgba(0,0,0,0.03)]
+              w-full
+              cursor-pointer
+              text-left
+              transition
+              hover:border-cyan-200
+              hover:bg-cyan-50/40
               max-sm:min-h-[32px]
               max-sm:gap-1
               max-sm:px-1
@@ -714,39 +735,25 @@ export const Students = () => {
                         Students
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
             )}
 
             {/* Footer */}
-            <div
-              className="
-        mt-1.5
-        border-t
-        border-gray-100
-        pt-2
-        max-sm:mt-1
-        max-sm:pt-1
-      "
-            >
-              <button
-                className="
-          flex
-          items-center
-          gap-1
-          text-[10px]
-          font-medium
-          text-blue-600
-          hover:text-blue-700
-          max-sm:text-[7px]
-        "
-              >
-                View all students
-                <ArrowRight size={12} className="max-sm:h-2.5 max-sm:w-2.5" />
-              </button>
-            </div>
+            {attentionItems.length > 0 && (
+              <div className="mt-1.5 border-t border-gray-100 pt-2 max-sm:mt-1 max-sm:pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAttentionModalKey(attentionItems[0].key)}
+                  className="flex items-center gap-1 text-[10px] font-medium text-blue-600 hover:text-blue-700 max-sm:text-[7px]"
+                >
+                  View all students
+                  <ArrowRight size={12} className="max-sm:h-2.5 max-sm:w-2.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -755,6 +762,22 @@ export const Students = () => {
           <StudentTable filters={filters} />
         </div>
       </div>
+
+      {attentionModalKey && (
+        <StudentAttentionModal
+          tabs={attentionItems.map((item) => ({
+            key: item.key,
+            title: item.title,
+            description: item.description,
+            count: item.count,
+            badgeClass: ATTENTION_BADGE_CLASSES[item.type],
+          }))}
+          initialKey={attentionModalKey}
+          departmentId={selected.departmentId || undefined}
+          batch={selected.batch ? Number(selected.batch) : undefined}
+          onClose={closeAttentionModal}
+        />
+      )}
     </>
   );
 };
@@ -1200,30 +1223,77 @@ function getStudentCount(value: unknown): string {
   return getDisplayValue(value);
 }
 
+const STUDENT_PAGE_SIZE = 10;
+
+// Columns 4 to 11 (Register No. to Resume): one cell for a student who has no profile yet.
+const PROFILE_PENDING_COLUMNS = "4 / 12";
+
 export default function StudentTable({ filters }: { filters?: StudentListFilters }) {
   const navigate = useNavigate();
+
+  // Changing a filter or the search starts again from page 1.
+  const filtersKey = JSON.stringify(filters ?? {});
+  const [pageState, setPageState] = useState({ filtersKey, page: 1 });
+  const page = pageState.filtersKey === filtersKey ? pageState.page : 1;
+  const setPage = (nextPage: number) => setPageState({ filtersKey, page: nextPage });
+
   const {
-    data: students = [],
+    data,
     isLoading,
     isFetching,
     error,
     refetch,
-  } = useGetStudentsQuery(filters);
+  } = useGetStudentsPageQuery({ ...filters, page, pageSize: STUDENT_PAGE_SIZE });
+  const [fetchStudentsPage] = useLazyGetStudentsPageQuery();
+  const [exporting, setExporting] = useState(false);
+
+  // Export: every student matching the current filters and search (all pages), as an Excel file.
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const rows: StudentRecord[] = [];
+      for (let next = 1, pages = 1; next <= pages; next += 1) {
+        const result = await fetchStudentsPage({ ...filters, page: next, pageSize: 100 }).unwrap();
+        rows.push(...result.students);
+        pages = result.pagination.totalPages;
+      }
+      await downloadStudentsExcel(rows);
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export students. Please try again."));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const students = data?.students ?? [];
+  const total = data?.pagination.total ?? 0;
+  const totalPages = data?.pagination.totalPages ?? 0;
+
+  // When rows go away (a student deactivated, say) and this page no longer exists, show the last one.
+  if (totalPages > 0 && page > totalPages) {
+    setPageState({ filtersKey, page: totalPages });
+  }
 
   return (
     <div className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-gray-200 bg-white">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
         <h2 className="text-xs font-semibold text-gray-900 sm:text-sm">
-          Student Directory ({students.length})
+          Student Directory ({total})
           {isFetching && !isLoading && (
             <LoaderCircle size={12} className="ml-1.5 inline animate-spin text-gray-400" />
           )}
         </h2>
 
         <div className="flex gap-1.5 sm:gap-2">
-          <button className="rounded-md border border-gray-200 px-2.5 py-1.5 text-[10px] font-medium text-gray-600 sm:rounded-lg sm:px-3 sm:py-2 sm:text-xs">
-            Export
+          <button
+            type="button"
+            onClick={() => void handleExport()}
+            disabled={exporting || total === 0}
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-200 px-2.5 py-1.5 text-[10px] font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:rounded-lg sm:px-3 sm:py-2 sm:text-xs"
+          >
+            {exporting && <LoaderCircle size={12} className="animate-spin" />}
+            {exporting ? "Exporting..." : "Export"}
           </button>
         </div>
       </div>
@@ -1311,6 +1381,15 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
             />
           ) : (
             students.map((student, index) => {
+              if (student.profileCompleted === false) {
+                return (
+                  <ProfilePendingRow
+                    key={`pending-${student.userUuid ?? index}`}
+                    student={student}
+                  />
+                );
+              }
+
               const studentName = getStudentName(student);
               const registrationNumber = getDisplayValue(
                 getStudentValue(student, [
@@ -1503,33 +1582,144 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
       </div>
 
       {/* Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-        <span className="text-[10px] text-gray-500 sm:text-xs">
-          Showing {students.length === 0 ? 0 : 1}–{students.length} of {students.length} students
-        </span>
+      {total > 0 && (
+        <div className="border-t border-gray-200 px-3 py-3 sm:px-4">
+          <Pagination
+            centered
+            page={page}
+            pageSize={STUDENT_PAGE_SIZE}
+            total={total}
+            totalPages={totalPages}
+            noun="student"
+            onPageChange={setPage}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
-        <div className="flex items-center gap-1">
-          <button className="rounded-md border border-gray-200 px-2 py-1 text-[10px] sm:px-2.5 sm:py-1.5 sm:text-xs">
-            ←
+// A student whose account an admin created but who has not filled in their profile yet:
+// only the email is known, so the profile columns become one message.
+function ProfilePendingRow({ student }: { student: StudentRecord }) {
+  const email = getStudentEmail(student);
+  const message =
+    student.profileMessage || "Student has not completed their profile yet.";
+  const disabledReason = "Available once the student completes their profile";
+
+  return (
+    <div
+      className="grid items-center gap-x-3 border-b border-gray-100 bg-amber-50/30 px-3 py-2 last:border-0 hover:bg-amber-50/60 sm:px-4 sm:py-3 [&>*]:min-w-0"
+      style={{ gridTemplateColumns: STUDENT_TABLE_COLUMNS }}
+    >
+      {/* Checkbox */}
+      <div>
+        <input
+          type="checkbox"
+          className="h-3.5 w-3.5 accent-cyan-600 sm:h-4 sm:w-4"
+        />
+      </div>
+
+      {/* Student */}
+      <div>
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[9px] font-semibold text-amber-700 sm:h-8 sm:w-8 sm:text-[10px]">
+            {email ? email[0].toUpperCase() : "?"}
+          </span>
+          <span className="truncate text-[10px] italic text-gray-400 sm:text-xs">
+            Name not added
+          </span>
+        </div>
+      </div>
+
+      {/* Email */}
+      <div className="text-[10px] sm:text-xs">
+        {email ? (
+          <a
+            href={`mailto:${email}`}
+            title={email}
+            className="block truncate text-gray-600 hover:text-cyan-600 hover:underline"
+          >
+            {email}
+          </a>
+        ) : (
+          <span className="text-gray-600">—</span>
+        )}
+      </div>
+
+      {/* Register No. to Resume */}
+      <div
+        className="flex min-w-0 items-center gap-2"
+        style={{ gridColumn: PROFILE_PENDING_COLUMNS }}
+      >
+        <StatusBadge label="Profile not completed" tone="amber" title={message} />
+        <span className="truncate text-[10px] text-gray-500 sm:text-xs">{message}</span>
+      </div>
+
+      {/* Actions */}
+      <div>
+        <div
+          title={disabledReason}
+          className="flex w-fit items-center rounded-md border border-gray-200 bg-white opacity-40 sm:rounded-lg"
+        >
+          <button
+            type="button"
+            disabled
+            aria-label={`View student: ${disabledReason}`}
+            className="cursor-not-allowed p-1.5 text-cyan-500 sm:p-2"
+          >
+            <Eye size={13} className="sm:h-[15px]" />
           </button>
-
-          <button className="rounded-md border border-cyan-300 bg-cyan-50 px-2 py-1 text-[10px] text-cyan-600 sm:px-2.5 sm:py-1.5 sm:text-xs">
-            1
-          </button>
-
-          <button className="rounded-md border border-gray-200 px-2 py-1 text-[10px] sm:px-2.5 sm:py-1.5 sm:text-xs">
-            2
-          </button>
-
-          <button className="rounded-md border border-gray-200 px-2 py-1 text-[10px] sm:px-2.5 sm:py-1.5 sm:text-xs">
-            3
-          </button>
-
-          <button className="rounded-md border border-gray-200 px-2 py-1 text-[10px] sm:px-2.5 sm:py-1.5 sm:text-xs">
-            →
+          <div className="h-4 w-px bg-gray-200 sm:h-5" />
+          <button
+            type="button"
+            disabled
+            aria-label={`View applications: ${disabledReason}`}
+            className="cursor-not-allowed p-1.5 text-cyan-500 sm:p-2"
+          >
+            <FileUser size={13} className="sm:h-[15px]" />
           </button>
         </div>
       </div>
     </div>
   );
+}
+
+const blankIfDash = (value: string) => (value === "—" ? "" : value);
+
+// One row per student, with the same columns as the Student Directory.
+async function downloadStudentsExcel(students: StudentRecord[]) {
+  const header = [
+    "Name",
+    "Email",
+    "Register No.",
+    "Department",
+    "Batch",
+    "Semester",
+    "CGPA",
+    "Backlogs",
+    "Skills",
+    "Placement Status",
+    "Resume",
+    "Profile",
+  ];
+  const rows: ExcelRow[] = students.map((student) => {
+    const profileCompleted = student.profileCompleted !== false;
+    return [
+      profileCompleted ? blankIfDash(getStudentName(student)) : "",
+      getStudentEmail(student) ?? "",
+      blankIfDash(getDisplayValue(getStudentValue(student, ["registrationNumber", "registrationNo", "registerNumber"]))),
+      blankIfDash(getStudentDepartment(student)),
+      excelNumber(student.batch),
+      excelNumber(student.semester),
+      excelNumber(getStudentValue(student, ["cgpa"])),
+      excelNumber(getStudentCount(getStudentValue(student, ["backlogs"]))),
+      getStudentSkills(student).skills.join(", "),
+      getPlacementStatus(student)?.label ?? "",
+      profileCompleted ? (getResumeStatus(student)?.label ?? "") : "",
+      profileCompleted ? "Completed" : "Not completed",
+    ];
+  });
+
+  await downloadExcel(`lumina-students-${new Date().toISOString().slice(0, 10)}`, [header, ...rows], { sheetName: "Students" });
 }

@@ -17,6 +17,7 @@ export function Pagination({
   totalPages,
   noun,
   onPageChange,
+  centered = false,
 }: {
   page: number;
   pageSize: number;
@@ -25,13 +26,18 @@ export function Pagination({
   /** Singular, e.g. "job" -> "Showing 1 to 10 of 24 jobs" */
   noun: string;
   onPageChange: (page: number) => void;
+  /** Page buttons centred, with the "Showing ..." line under them, instead of side by side. */
+  centered?: boolean;
 }) {
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
   const buttonClass = "flex h-9 w-9 items-center justify-center rounded-md border text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40";
+  const layoutClass = centered
+    ? "flex flex-col-reverse items-center justify-center gap-2"
+    : "flex flex-col items-center justify-between gap-3 sm:flex-row";
 
   return (
-    <div className="flex flex-col items-center justify-between gap-3 text-xs text-slate-500 sm:flex-row">
+    <div className={`${layoutClass} text-xs text-slate-500`}>
       <span>
         Showing {from} to {to} of {total} {noun}
         {total === 1 ? "" : "s"}

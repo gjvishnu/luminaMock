@@ -137,7 +137,9 @@ export function getProfileCompletion(profile: ProfileData) {
   const placementFilledCount = [hasSkills, hasProjects, hasInternships].filter(Boolean).length;
   const placementWeight = (placementFilledCount / 3) * 25;
 
-  // 5. Activities & Recognition (10%) - Extracurriculars, Sports, Awards
+  // 5. Activities & Recognition (10%) - Extracurriculars, Sports, Awards.
+  // Not shown on the profile screens and not stored by the backend, so this is
+  // always 0; kept so the % matches the backend's dashboard formula (api.md).
   const hasExtracurriculars = Boolean(profile.extracurriculars && profile.extracurriculars.length > 0);
   const hasSports = Boolean(profile.sports && profile.sports.length > 0);
   const hasAwards = Boolean(profile.awards && profile.awards.length > 0);

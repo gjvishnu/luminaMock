@@ -2,9 +2,7 @@ import type { ProfileData } from "../shared/types";
 import { PageHeader } from "../shared/PageHeader";
 import { ProfileChip } from "../shared/ProfileChip";
 import { getProfileCompletion } from "../shared/helpers";
-import { AwardsCard } from "./AwardsCard";
 import { BasicDetailsCard } from "./BasicDetailsCard";
-import { ExtracurricularsCard } from "./ExtracurricularsCard";
 import { InternshipsCard } from "./InternshipsCard";
 import { PlacementReadinessCard } from "./PlacementReadinessCard";
 import { ProfileCompletionCard } from "./ProfileCompletionCard";
@@ -12,10 +10,9 @@ import { ProfileGroup } from "./ProfileGroup";
 import { ProjectsCard } from "./ProjectsCard";
 import { ResumeCard } from "./ResumeCard";
 import { SkillsCard } from "./SkillsCard";
-import { SportsPrizesCard } from "./SportsPrizesCard";
 import { ProfileLoadError, ProfileLoading } from "./ProfileStatus";
 import { useStudentProfileData } from "./useStudentProfileData";
-import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, Clock3, FileText, GraduationCap, Pencil, Plus, Trophy } from "lucide-react";
+import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, Clock3, FileText, GraduationCap, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -126,31 +123,6 @@ function ProfileContent({ profile, isFreshUser }: { profile: ProfileData; isFres
             <InternshipsCard profile={profile} />
           </div>
           <ProjectsCard profile={profile} />
-        </div>
-      </ProfileGroup>
-
-      {/* Group 3: Activities & Recognition */}
-      <ProfileGroup
-        title="Activities & Recognition"
-        description="Showcase the achievements and involvement that make your profile stand out."
-        icon={Trophy}
-      >
-        <div className="grid items-stretch gap-4 xl:grid-cols-3">
-          <ExtracurricularsCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={setNotice}
-          />
-          <SportsPrizesCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={setNotice}
-          />
-          <AwardsCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={setNotice}
-          />
         </div>
       </ProfileGroup>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 import { toast } from "material-react-toastify";
 import {
   BriefcaseBusiness,
@@ -242,8 +243,12 @@ export function UserManagement() {
     setModalError(null);
 
     try {
-      await createUser({ email: userEmail.trim(), password: userPassword, role: userRole }).unwrap();
-      toast.success("User created successfully.");
+      const user = await createUser({ email: userEmail.trim(), password: userPassword, role: userRole }).unwrap();
+      toast.success(
+        user.restored
+          ? `${user.email} was deleted before, so that account was restored with the new password and role.`
+          : "User created successfully.",
+      );
       setUserEmail("");
       setUserPassword("");
       setUserRole("STUDENT");
@@ -277,7 +282,7 @@ export function UserManagement() {
         pages = result.pagination.totalPages;
       }
       const header = ["Name", "Email", "Role", "Registration No.", "Department", "Batch / Semester", "Status", "Created On"];
-      const rows = users.map((user) => [
+      const rows: ExcelRow[] = users.map((user) => [
         user.name ?? "",
         user.email,
         user.role,
@@ -287,13 +292,7 @@ export function UserManagement() {
         statusLabel(user.status),
         formatDate(user.createdAt),
       ]);
-      const csv = [header, ...rows].map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
-      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `lumina-${activeTab.toLowerCase()}-users.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
+      await downloadExcel(`lumina-${activeTab.toLowerCase()}-users`, [header, ...rows], { sheetName: "Users" });
     } catch (error) {
       toast.error(getApiErrorMessage(error));
     } finally {

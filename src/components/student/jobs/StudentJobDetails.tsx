@@ -138,10 +138,14 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
                 <DetailMeta icon={Clock3}>{batches.join(", ")} Batch</DetailMeta>
               )}
             </div>
-            {jobRecord.eligibility.degree && (
-              <span className="mt-4 inline-flex rounded bg-cyan-50 px-2 py-1 text-[10px] font-semibold text-cyan-600">
-                {jobRecord.eligibility.degree}
-              </span>
+            {jobRecord.eligibility.degrees?.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {jobRecord.eligibility.degrees.map((degree) => (
+                  <span key={degree} className="inline-flex rounded bg-cyan-50 px-2 py-1 text-[10px] font-semibold text-cyan-600">
+                    {degree}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </div>

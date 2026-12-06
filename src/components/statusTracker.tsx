@@ -28,6 +28,7 @@ import {
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
 export function StatusTracker() {
   const { driveId } = useParams();
@@ -87,6 +88,9 @@ function DriveStatusList() {
     ...(statusFilter ? { status: statusFilter } : {}),
     page,
     pageSize: TRACKER_PAGE_SIZE,
+  }, {
+    // Applications come in from students' own sessions: reload on open.
+    refetchOnMountOrArgChange: true,
   });
   const [updateStatuses, { isLoading: saving, error: saveError, reset: resetSave }] = useUpdateDriveStatusesMutation();
 
@@ -289,7 +293,7 @@ function DriveStatusList() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-3 text-[10px] text-slate-500 sm:px-4">
+          <div className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 px-3 py-3 text-[10px] text-slate-500 sm:px-4">
             <span>
               Showing {rows.length} of {pagination?.total ?? 0} drives
             </span>
@@ -449,35 +453,23 @@ type PendingApplicantChange = {
 
 const REJECTION_REASON_MAX = 500;
 
-// "Export Excel": the selected students as a spreadsheet (an HTML table Excel opens).
-function exportApplicants(driveCode: string, rows: DriveApplicantRow[]) {
-  const cell = (value: string | number | null) =>
-    String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// "Export Excel": the selected students as an Excel file.
+async function exportApplicants(driveCode: string, rows: DriveApplicantRow[]) {
   const header = ["Drive ID", "Register No", "Student", "Email", "Department", "Batch", "Job Role", "Status", "Round", "Rejection Reason", "Applied On"];
-  const body = rows
-    .map((row) =>
-      `<tr>${[
-        driveCode,
-        row.student.registrationNumber,
-        row.student.name,
-        row.student.email,
-        row.student.department.name,
-        row.student.batch,
-        row.role.jobRole,
-        row.statusLabel,
-        row.currentRoundLabel,
-        row.rejectionReason,
-        row.appliedOnLabel,
-      ].map((value) => `<td>${cell(value)}</td>`).join("")}</tr>`,
-    )
-    .join("");
-  const workbook = `<html><head><meta charset="UTF-8"></head><body><table><tr>${header.map((title) => `<th>${title}</th>`).join("")}</tr>${body}</table></body></html>`;
-  const url = URL.createObjectURL(new Blob([workbook], { type: "application/vnd.ms-excel" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${driveCode}-student-status.xls`;
-  link.click();
-  URL.revokeObjectURL(url);
+  const body: ExcelRow[] = rows.map((row) => [
+    driveCode,
+    row.student.registrationNumber,
+    row.student.name,
+    row.student.email,
+    row.student.department.name,
+    row.student.batch,
+    row.role.jobRole,
+    row.statusLabel,
+    row.currentRoundLabel,
+    row.rejectionReason,
+    row.appliedOnLabel,
+  ]);
+  await downloadExcel(`${driveCode}-student-status`, [header, ...body], { sheetName: "Student Status" });
 }
 
 function DriveStatusDetail({ driveId }: { driveId: string }) {
@@ -724,7 +716,7 @@ function DriveStatusDetail({ driveId }: { driveId: string }) {
                 type="button"
                 disabled={selectedIds.length === 0}
                 onClick={() => {
-                  exportApplicants(drive.code, Object.values(selected));
+                  void exportApplicants(drive.code, Object.values(selected));
                   setNotice(`Exported ${selectedIds.length} student record${selectedIds.length === 1 ? "" : "s"}.`);
                 }}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-cyan-300 bg-white px-3 text-[10px] font-semibold text-cyan-600 transition hover:bg-cyan-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
@@ -800,7 +792,7 @@ function DriveStatusDetail({ driveId }: { driveId: string }) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-3 text-[10px] text-slate-500 sm:px-4">
+          <div className="flex flex-col-reverse items-center justify-center gap-2 border-t border-slate-100 px-3 py-3 text-[10px] text-slate-500 sm:px-4">
             <p>Showing {rows.length} of {pagination.total} applied students</p>
             {totalPages > 1 && (
               <div className="flex items-center gap-1.5">

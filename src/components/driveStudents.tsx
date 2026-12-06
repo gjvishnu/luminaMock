@@ -33,6 +33,7 @@ import {
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
+import { downloadExcel, type ExcelRow } from "./exportExcel";
 
 // Drive Students: one job role's eligible students, ranked by fit score.
 // Data: GET /api/recommendations/roles/:roleId/students and .../students/:studentId.
@@ -84,10 +85,6 @@ function downloadFile(content: string, fileName: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
-const csvEscape = (value: string | number | null) => {
-  const text = value === null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-};
 
 export const DriveStudents = () => {
   const navigate = useNavigate();
@@ -164,7 +161,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
   };
 
   // Export: every student of the current tab and filters (all pages).
-  const exportCsv = async (response: RoleStudentsResponse) => {
+  const exportToExcel = async (response: RoleStudentsResponse) => {
     setExporting(true);
     try {
       const students: RecommendedStudent[] = [];
@@ -173,7 +170,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
         students.push(...result.data);
         totalPages = result.pagination.totalPages;
       }
-      const lines = [
+      const lines: ExcelRow[] = [
         ["Rank", "Register No", "Name", "Email", "Department", "Batch", "CGPA", "Backlogs", "Skills", "Match Score", "Band"],
         ...students.map((student) => [
           student.rank,
@@ -190,11 +187,9 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
         ]),
       ];
       const { role } = response;
-      downloadFile(
-        lines.map((line) => line.map(csvEscape).join(",")).join("\n"),
-        `${role.company.name}_${role.jobRole}_${band.toLowerCase()}_match_students.csv`.replace(/[^\w.-]+/g, "_"),
-        "text/csv;charset=utf-8",
-      );
+      await downloadExcel(`${role.company.name}_${role.jobRole}_${band.toLowerCase()}_match_students`, lines, {
+        sheetName: "Match Students",
+      });
     } finally {
       setExporting(false);
     }
@@ -361,7 +356,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void exportCsv(data)}
+              onClick={() => void exportToExcel(data)}
               disabled={exporting || pagination.total === 0}
               className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >

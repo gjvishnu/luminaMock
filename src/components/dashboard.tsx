@@ -404,9 +404,11 @@ function OfficerDashboard() {
             sm:relative
             sm:min-h-[82px]
             sm:p-2.5
+            sm:pr-11
 
             lg:min-h-[88px]
             lg:p-3
+            lg:pr-13
           "
         >
           {/* Title + Icon */}
@@ -420,7 +422,6 @@ function OfficerDashboard() {
                 leading-tight
                 text-gray-800
 
-                sm:pr-9
                 sm:text-[10px]
 
                 lg:text-[11px]
@@ -478,6 +479,7 @@ function OfficerDashboard() {
               font-semibold
               leading-none
               text-gray-950
+              truncate
 
               sm:text-lg
 
@@ -505,10 +507,12 @@ function OfficerDashboard() {
               />
             </Link>
           ) : (
-            <div className="mt-1 flex items-start gap-0.5">
+            <div className="mt-1 flex min-w-0 items-start gap-0.5">
               <span
+                title={stat.description}
                 className="
-                  break-words
+                  line-clamp-2
+                  wrap-break-word
                   text-[7px]
                   leading-tight
                   text-gray-500

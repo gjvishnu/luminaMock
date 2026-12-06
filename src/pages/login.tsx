@@ -95,7 +95,7 @@ export function Login() {
               </div>
             </div>
 
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-600">Welcome back</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-600">Welcome</p>
             <h2 className="mt-2 text-3xl font-bold text-slate-900">Sign in to Lumina</h2>
             <p className="mt-2 text-sm text-slate-500">Use your platform account to continue.</p>
 

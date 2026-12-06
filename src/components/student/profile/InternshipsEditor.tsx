@@ -44,12 +44,24 @@ const toBody = (row: Row): InternshipRequest => ({
   description: row.description.trim(),
 });
 
-function validate(row: Row) {
+// Local YYYY-MM-DD, the format a date input uses.
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+function getDateErrors(row: Pick<Row, "startDate" | "endDate">) {
   const errors: Record<string, string> = {};
+  if (row.startDate && row.startDate > today()) errors.startDate = "Start date cannot be in the future.";
+  if (row.endDate && row.startDate && row.endDate < row.startDate) errors.endDate = "End date cannot be before the start date.";
+  return errors;
+}
+
+function validate(row: Row) {
+  const errors: Record<string, string> = getDateErrors(row);
   if (!row.title.trim()) errors.title = "Role is required.";
   if (!row.companyName.trim()) errors.companyName = "Company is required.";
   if (!row.startDate) errors.startDate = "Start date is required.";
-  if (row.endDate && row.endDate < row.startDate) errors.endDate = "End date cannot be before the start date.";
   if (!row.description.trim()) errors.description = "Description is required.";
   return errors;
 }
@@ -66,6 +78,20 @@ export function InternshipsEditor({ initialInternships, studentId }: { initialIn
 
   const updateRow = (key: string, patch: Partial<Row>) => {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  };
+
+  // Date mistakes are shown as soon as a date is picked, not only on save.
+  const updateDates = (row: Row, patch: Pick<Partial<Row>, "startDate" | "endDate">) => {
+    const next = { ...row, ...patch };
+    updateRow(row.key, patch);
+    setErrors((current) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { startDate, endDate, ...rest } = current[row.key] ?? {};
+      // A "required" error stays until a start date is picked.
+      const rowErrors: Record<string, string> = { ...rest, ...getDateErrors(next) };
+      if (!next.startDate && startDate) rowErrors.startDate = startDate;
+      return { ...current, [row.key]: rowErrors };
+    });
   };
 
   const handleAdd = () => {
@@ -148,8 +174,8 @@ export function InternshipsEditor({ initialInternships, studentId }: { initialIn
               <div className="grid gap-3 sm:grid-cols-2">
                 <InputField label="Role" required placeholder="Frontend Developer Intern" maxLength={150} value={row.title} onChange={(title) => updateRow(row.key, { title })} error={rowErrors.title} />
                 <InputField label="Company" required placeholder="Company name" maxLength={150} value={row.companyName} onChange={(companyName) => updateRow(row.key, { companyName })} error={rowErrors.companyName} />
-                <InputField label="Start Date" required type="date" placeholder="" value={row.startDate} onChange={(startDate) => updateRow(row.key, { startDate })} error={rowErrors.startDate} />
-                <InputField label="End Date" type="date" placeholder="" value={row.endDate} onChange={(endDate) => updateRow(row.key, { endDate })} error={rowErrors.endDate} />
+                <InputField label="Start Date" required type="date" placeholder="" max={today()} value={row.startDate} onChange={(startDate) => updateDates(row, { startDate })} error={rowErrors.startDate} />
+                <InputField label="End Date" type="date" placeholder="" min={row.startDate || undefined} value={row.endDate} onChange={(endDate) => updateDates(row, { endDate })} error={rowErrors.endDate} />
               </div>
               <label className="mt-3 block">
                 <span className="mb-1.5 block text-xs font-bold text-slate-800">Description <span className="ml-1 font-bold text-red-500">*</span></span>

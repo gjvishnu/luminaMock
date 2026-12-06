@@ -52,6 +52,8 @@ export type DegreeRecord = {
 
 export type ManagedUser = {
   userUuid: string;
+  /** Only in the create-user response: true when an inactive (deleted) account with this email was restored. */
+  restored?: boolean;
   email: string;
   role: string;
   status: ApiStatus;
@@ -136,6 +138,9 @@ export type StudentRecord = {
   profile?: string | number;
   profileCompletion?: string | number;
   status?: ApiStatus;
+  /** false for an account whose student has not filled in their profile yet; only the email is set. */
+  profileCompleted?: boolean;
+  profileMessage?: string | null;
   createdAt?: string;
   updatedAt?: string;
   user?: {
@@ -155,6 +160,13 @@ export type StudentListFilters = {
   backlogsMin?: number;
   backlogsMax?: number;
   search?: string;
+};
+
+export type StudentListPageParams = StudentListFilters & { page: number; pageSize: number };
+
+export type StudentListPage = {
+  students: StudentRecord[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
 };
 
 export type StudentFilterOptions = {
@@ -191,6 +203,43 @@ export type StudentInsights = {
     description: string;
     count: number;
   }[];
+};
+
+/** GET /api/students/insights/attention: the students behind one Need Attention item. */
+export type AttentionStudentsParams = {
+  key: StudentAttentionKey;
+  departmentId?: string;
+  batch?: number;
+  search?: string;
+  page: number;
+  pageSize: number;
+};
+
+export type AttentionStudent = {
+  id: string;
+  name: string | null;
+  email: string;
+  registrationNumber: string;
+  department: { id: string; name: string } | null;
+  batch: number | null;
+  semester: number | null;
+  cgpa: number | null;
+  backlogs: number | null;
+  placementEligible: boolean;
+  hasResume: boolean;
+  applications: number;
+  profileCompletion: number;
+  missingItems: string[];
+  /** Why the student is in this item, ready to show, e.g. "CGPA 5.89". */
+  detail: string;
+};
+
+export type AttentionStudentsResponse = {
+  key: StudentAttentionKey;
+  title: string;
+  description: string;
+  students: AttentionStudent[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
 };
 
 export type PlacementTrendPoint = {
@@ -366,6 +415,8 @@ export type CompanyRecord = {
   companyUuid?: string;
   name: string;
   website?: string | null;
+  /** "About Company" text, or null when not set. */
+  description?: string | null;
   location?: string | null;
   status?: ApiStatus;
   createdAt?: string;
@@ -375,7 +426,16 @@ export type CompanyRecord = {
 export type CreateCompanyRequest = {
   name: string;
   website?: string;
+  description?: string;
   location: string;
+};
+
+/** PUT /api/companies/:id. Send null to clear website or description. */
+export type UpdateCompanyRequest = {
+  name?: string;
+  website?: string | null;
+  description?: string | null;
+  location?: string;
 };
 
 export type DriveStatus = "DRAFT" | "UPCOMING" | "ONGOING" | "COMPLETED" | "CANCELLED";
@@ -402,7 +462,8 @@ export type CreateDriveRoleRequest = {
   graduationYears: number[];
   minimumCgpa: number;
   maximumBacklogs: number;
-  degree: string;
+  /** Degree names the role is open to; at least one. */
+  degrees: string[];
   otherCriteria: string[];
   jobDescription?: string;
   jdPdfUrl?: string | null;
@@ -447,18 +508,18 @@ export type DriveRecord = {
 export type UpdateDriveRequest = Partial<Omit<CreateDriveRequest, "roles">>;
 export type UpdateDriveRoleRequest = Partial<CreateDriveRoleRequest>;
 
-export type DriveDetailRole = Omit<DriveRoleRecord, "departments" | "skillIds" | "jobLocation" | "minimumCgpa" | "maximumBacklogs" | "degree" | "jobDescription"> & {
+export type DriveDetailRole = Omit<DriveRoleRecord, "departments" | "skillIds" | "jobLocation" | "minimumCgpa" | "maximumBacklogs" | "degrees" | "jobDescription"> & {
   jobLocation?: string | null;
   minimumCgpa?: number | null;
   maximumBacklogs?: number | null;
-  degree?: string | null;
+  degrees?: string[];
   jobDescription?: string | null;
   departments?: DepartmentRecord[];
   skills?: SkillRecord[];
 };
 
 export type DriveDetailRecord = Omit<DriveRecord, "company" | "roles"> & {
-  company?: { name?: string; website?: string | null; location?: string | null };
+  company?: { name?: string; website?: string | null; description?: string | null; location?: string | null };
   roles?: DriveDetailRole[];
 };
 
@@ -481,6 +542,18 @@ export type DrivePagination = {
   total: number;
   totalPages: number;
 };
+
+/** GET /api/drives/summary: the four cards on the Campus Drives screen. */
+export type DriveSummaryCard = {
+  key: "TOTAL_DRIVES" | "UPCOMING_DRIVES" | "APPLICATIONS" | "COMPLETED_DRIVES";
+  title: string;
+  value: number;
+  /** Against last year; null for Upcoming Drives, which shows `caption` instead. */
+  change: { value: number | null; direction: "up" | "down" | "flat"; label: string } | null;
+  caption?: string;
+};
+
+export type DriveSummary = { year: number; cards: DriveSummaryCard[] };
 
 export type DriveListResponse = {
   drives: DriveRecord[];
@@ -549,7 +622,7 @@ export type JobRecord = {
   daysLeft: number | null;
   skills: { id: string; skill: string; category: string; domain: string; matched: boolean }[];
   match: { percentage: number; label: "Excellent" | "Great" | "Good" | "Fair"; matchedSkills: number; totalSkills: number };
-  eligibility: { minimumCgpa: number | null; maximumBacklogs: number | null; graduationYears: number[]; degree: string | null };
+  eligibility: { minimumCgpa: number | null; maximumBacklogs: number | null; graduationYears: number[]; degrees: string[] };
   // null until the student applies for this job.
   application: { id: string; status: ApplicationStatusValue; appliedAt: string } | null;
   createdAt: string;
@@ -1206,7 +1279,7 @@ export const authApi = createApi({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Users", id: "LIST" }],
+      invalidatesTags: [{ type: "Users", id: "LIST" }, { type: "Students", id: "LIST" }],
     }),
     updateUser: builder.mutation<ManagedUser, { userUuid: string; body: UpdateUserRequest }>({
       query: ({ userUuid, body }) => ({
@@ -1217,6 +1290,7 @@ export const authApi = createApi({
       invalidatesTags: (_result, _error, { userUuid }) => [
         { type: "Users", id: "LIST" },
         { type: "Users", id: userUuid },
+        { type: "Students", id: "LIST" },
       ],
     }),
     deactivateUser: builder.mutation<unknown, string>({
@@ -1224,7 +1298,7 @@ export const authApi = createApi({
         url: `/api/users/${userUuid}`,
         method: "DELETE",
       }),
-      invalidatesTags: [{ type: "Users", id: "LIST" }],
+      invalidatesTags: [{ type: "Users", id: "LIST" }, { type: "Students", id: "LIST" }],
     }),
     getStudents: builder.query<StudentRecord[], StudentListFilters | void>({
       query: (filters) => ({ url: "/api/students", params: filters ?? undefined }),
@@ -1232,6 +1306,11 @@ export const authApi = createApi({
       providesTags: (result) => result
         ? [{ type: "Students", id: "LIST" }, ...result.map((student) => ({ type: "Students" as const, id: student.studentUuid ?? student.studentId ?? student.id } ))]
         : [{ type: "Students", id: "LIST" }],
+    }),
+    /** One page of the admin students table, including accounts whose profile is not completed. */
+    getStudentsPage: builder.query<StudentListPage, StudentListPageParams>({
+      query: (params) => ({ url: "/api/students", params }),
+      providesTags: [{ type: "Students", id: "LIST" }],
     }),
     getStudentFilterOptions: builder.query<StudentFilterOptions, void>({
       query: () => "/api/students/filters",
@@ -1249,6 +1328,10 @@ export const authApi = createApi({
       // departmentId and batch narrow the Need Attention counts; the department chart stays campus-wide.
       query: (params) => ({ url: "/api/students/insights", params: params ?? undefined }),
       providesTags: [{ type: "Students", id: "INSIGHTS" }, { type: "Departments", id: "LIST" }],
+    }),
+    getAttentionStudents: builder.query<AttentionStudentsResponse, AttentionStudentsParams>({
+      query: (params) => ({ url: "/api/students/insights/attention", params }),
+      providesTags: [{ type: "Students", id: "INSIGHTS" }],
     }),
     getStudentProfile: builder.query<StudentProfileResponse, string>({
       query: (userId) => ({
@@ -1431,6 +1514,20 @@ export const authApi = createApi({
       transformResponse: (response: unknown) => unwrapEntity<CompanyRecord>(response, "company"),
       invalidatesTags: [{ type: "Companies", id: "LIST" }],
     }),
+    updateCompany: builder.mutation<CompanyRecord, { companyId: string; body: UpdateCompanyRequest }>({
+      query: ({ companyId, body }) => ({
+        url: `/api/companies/${companyId}`,
+        method: "PUT",
+        body,
+      }),
+      transformResponse: (response: unknown) => unwrapEntity<CompanyRecord>(response, "company"),
+      // Drives show their company's name and website.
+      invalidatesTags: [{ type: "Companies", id: "LIST" }, "Drives"],
+    }),
+    getDriveSummary: builder.query<DriveSummary, void>({
+      query: () => "/api/drives/summary",
+      providesTags: [{ type: "Drives", id: "LIST" }, { type: "Applications", id: "LIST" }],
+    }),
     getDrives: builder.query<DriveListResponse, DriveListParams | void>({
       query: (params) => ({
         url: "/api/drives",
@@ -1596,7 +1693,7 @@ export const authApi = createApi({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: [{ type: "Drives", id: "LIST" }],
+      invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
     deleteDrive: builder.mutation<unknown, string>({
       query: (driveId) => ({
@@ -1611,7 +1708,7 @@ export const authApi = createApi({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Drives", id: "LIST" }],
+      invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
     updateDriveRole: builder.mutation<DriveDetailRole, { driveId: string; roleId: string; body: UpdateDriveRoleRequest }>({
       query: ({ driveId, roleId, body }) => ({
@@ -1619,14 +1716,14 @@ export const authApi = createApi({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: [{ type: "Drives", id: "LIST" }],
+      invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
     deleteDriveRole: builder.mutation<unknown, { driveId: string; roleId: string }>({
       query: ({ driveId, roleId }) => ({
         url: `/api/drives/${driveId}/roles/${roleId}`,
         method: "DELETE",
       }),
-      invalidatesTags: [{ type: "Drives", id: "LIST" }],
+      invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
   }),
 });
@@ -1640,6 +1737,9 @@ export const {
   useUpdateUserMutation,
   useDeactivateUserMutation,
   useGetStudentsQuery,
+  useGetStudentsPageQuery,
+  useGetAttentionStudentsQuery,
+  useLazyGetStudentsPageQuery,
   useGetStudentFilterOptionsQuery,
   useGetStudentInsightsQuery,
   useGetAdminDashboardQuery,
@@ -1670,7 +1770,10 @@ export const {
   useCreateDegreeMutation,
   useGetCompaniesQuery,
   useCreateCompanyMutation,
+  useUpdateCompanyMutation,
   useGetDrivesQuery,
+  useLazyGetDrivesQuery,
+  useGetDriveSummaryQuery,
   useGetDriveQuery,
   useGetDriveTrackerQuery,
   useUpdateDriveStatusesMutation,
