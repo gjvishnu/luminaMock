@@ -15,6 +15,7 @@ import { AnnouncementsRoute } from "./components/announcementsRoute";
 import { Reports } from "./components/reports";
 import { ReportCompanyDetails } from "./components/reportCompanyDetails";
 import { StatusTracker } from "./components/statusTracker";
+import { Detonator } from "./components/detonator";
 import { RoleProvider } from "./context/roleProvider";
 import { RequireAuth } from "./components/requireAuth";
 import { Login } from "./pages/login";
@@ -137,6 +138,10 @@ export const router = createBrowserRouter([
                   {
                     path: "status-tracker/:driveId",
                     element: <StatusTracker />,
+                  },
+                  {
+                    path: "detonator",
+                    element: <Detonator />,
                   },
                   {
                     path: "jobs",

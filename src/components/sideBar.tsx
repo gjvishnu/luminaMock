@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bomb,
   BriefcaseBusiness,
   CalendarDays,
   CirclePlus,
@@ -50,17 +51,23 @@ const officerMenuSections: MenuSection[] = [
   },
 ];
 
-const adminMenuSections: MenuSection[] = officerMenuSections.map((section) =>
-  section.title === "ACTIONS"
-    ? {
-        ...section,
-        items: [
-          { label: "Create User", icon: UserCheck, route: "actions" },
-          ...section.items,
-        ],
-      }
-    : section,
-);
+const adminMenuSections: MenuSection[] = [
+  ...officerMenuSections.map((section) =>
+    section.title === "ACTIONS"
+      ? {
+          ...section,
+          items: [
+            { label: "Create User", icon: UserCheck, route: "actions" },
+            ...section.items,
+          ],
+        }
+      : section,
+  ),
+  {
+    title: "DANGER ZONE",
+    items: [{ label: "Detonator", icon: Bomb, route: "detonator" }],
+  },
+];
 
 const studentMenuSections: MenuSection[] = [
   {

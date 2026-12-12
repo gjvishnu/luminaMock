@@ -1725,8 +1725,54 @@ export const authApi = createApi({
       }),
       invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
+    /** Detonator (admin only): deletes every record of one table. */
+    detonate: builder.mutation<DetonateResponse, DetonatorTarget>({
+      query: (target) => ({ url: `/api/detonator/${target}`, method: "DELETE" }),
+      invalidatesTags: (_result, _error, target) => detonatorInvalidates[target],
+    }),
+    /**
+     * The full reset (admin only): deletes every record in every table, then recreates the
+     * default admin. Every login stops working, so the caller logs out afterwards; nothing
+     * is invalidated here, to avoid refetching with a dead token.
+     */
+    detonateEverything: builder.mutation<DetonateResponse, void>({
+      query: () => ({ url: "/api/detonator/all", method: "DELETE" }),
+    }),
   }),
 });
+
+export type DetonatorTarget =
+  | "drives"
+  | "jobs"
+  | "applications"
+  | "companies"
+  | "students"
+  | "users"
+  | "degrees"
+  | "departments"
+  | "skills";
+
+/** What each detonator target deletes or clears, so those screens refetch. */
+const detonatorInvalidates = {
+  drives: ["Drives", "Jobs", "Applications", "Students"],
+  jobs: ["Drives", "Jobs", "Applications", "Students"],
+  applications: ["Applications", "Drives", "Jobs", "Students"],
+  companies: ["Companies", "Drives", "Jobs", "Applications", "Students"],
+  students: ["Students", "Users", "Applications", "Drives", "Jobs"],
+  users: ["Users", "Students", "Applications", "Drives", "Jobs"],
+  degrees: ["Degrees", "Students"],
+  departments: ["Departments", "Students", "Drives", "Jobs"],
+  skills: ["Skills", "Students", "Drives", "Jobs"],
+} as const satisfies Record<
+  DetonatorTarget,
+  readonly ("Users" | "Students" | "Skills" | "Departments" | "Degrees" | "Companies" | "Drives" | "Jobs" | "Applications")[]
+>;
+
+export type DetonateResponse = {
+  message: string;
+  /** Count per kind of record, e.g. { drives: 12, roles: 30, applications: 245 }. */
+  deleted: Record<string, number>;
+};
 
 export const {
   useLoginMutation,
@@ -1804,4 +1850,6 @@ export const {
   useAddDriveRoleMutation,
   useUpdateDriveRoleMutation,
   useDeleteDriveRoleMutation,
+  useDetonateMutation,
+  useDetonateEverythingMutation,
 } = authApi;
