@@ -1,4 +1,12 @@
-import type { DegreeRecord, DepartmentRecord, InternshipRecord, ProjectRecord, SkillRecord, StudentProfileRecord } from "../../../redux/api";
+import type {
+  DegreeRecord,
+  DepartmentRecord,
+  InternshipRecord,
+  ProjectRecord,
+  SkillRecord,
+  StudentProfileRecord,
+  StudentResumeInfo,
+} from "../../../redux/api";
 import { emptyStudentProfile } from "./data";
 import type { ProfileChecklistItem, ProfileData } from "./types";
 
@@ -14,6 +22,24 @@ function formatDateOfBirth(value: string) {
 
 function formatMonth(value: string) {
   return new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+}
+
+function formatFileSize(bytes: number | null | undefined) {
+  if (!bytes) return "";
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The Resume card's view of a saved resume; the "No resume uploaded" placeholder when there is none. */
+export function toProfileResume(resume: StudentResumeInfo | null | undefined): ProfileData["resume"] {
+  if (!resume?.url) return { ...emptyStudentProfile.resume };
+
+  return {
+    name: resume.fileName || "Resume",
+    size: formatFileSize(resume.fileSize),
+    updated: resume.updatedAt ? formatDateOfBirth(resume.updatedAt) : "",
+    url: resume.url,
+    mimeType: resume.mimeType ?? "",
+  };
 }
 
 // Used until the student has saved their name.
@@ -56,6 +82,7 @@ export function toProfileData({
     phone: student.phone ?? "",
     location: student.location ?? "",
     dateOfBirth: student.dateOfBirth ? formatDateOfBirth(student.dateOfBirth) : "",
+    resume: toProfileResume(student.resume),
     skillsList: skills.map((skill) => skill.skill),
     internships: internships.map((internship) => ({
       id: internship.id,
@@ -113,6 +140,7 @@ export function getPlacementReadiness(profile: ProfileData) {
   return { score, checklistItems };
 }
 
+// Same formula as the backend (utils/profileScore.js), so every screen shows the same %.
 export function getProfileCompletion(profile: ProfileData) {
   // 1. Basic Details (20%)
   // Email is left out: every account has one, and officers cannot read it.
@@ -130,23 +158,14 @@ export function getProfileCompletion(profile: ProfileData) {
   // 2. Academic Performance (20%) - CGPA, entered in Basic Details
   const academicWeight = hasCgpa ? 20 : 0;
 
-  // 3. Resume (25%)
-  const resumeWeight = hasResume ? 25 : 0;
+  // 3. Resume (30%)
+  const resumeWeight = hasResume ? 30 : 0;
 
-  // 4. Placement Profile (25%) - Skills, Internships, Projects
+  // 4. Placement Profile (30%) - 10% each for Skills, Projects, Internships
   const placementFilledCount = [hasSkills, hasProjects, hasInternships].filter(Boolean).length;
-  const placementWeight = (placementFilledCount / 3) * 25;
+  const placementWeight = (placementFilledCount / 3) * 30;
 
-  // 5. Activities & Recognition (10%) - Extracurriculars, Sports, Awards.
-  // Not shown on the profile screens and not stored by the backend, so this is
-  // always 0; kept so the % matches the backend's dashboard formula (api.md).
-  const hasExtracurriculars = Boolean(profile.extracurriculars && profile.extracurriculars.length > 0);
-  const hasSports = Boolean(profile.sports && profile.sports.length > 0);
-  const hasAwards = Boolean(profile.awards && profile.awards.length > 0);
-  const activitiesFilledCount = [hasExtracurriculars, hasSports, hasAwards].filter(Boolean).length;
-  const activitiesWeight = (activitiesFilledCount / 3) * 10;
-
-  const rawTotal = basicWeight + academicWeight + resumeWeight + placementWeight + activitiesWeight;
+  const rawTotal = basicWeight + academicWeight + resumeWeight + placementWeight;
   const percentage = Math.min(100, Math.round(rawTotal));
 
   const checklistItems: ProfileChecklistItem[] = [

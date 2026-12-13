@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 
 export function ProfileChecklist({ items }: { items: ProfileChecklistItem[] }) {
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-[10px] sm:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-2 xl:grid-cols-3">
       {items.map((item) => {
         const Icon = item.status === "done" ? CheckCircle2 : AlertTriangle;
 

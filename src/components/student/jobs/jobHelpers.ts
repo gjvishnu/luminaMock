@@ -57,5 +57,6 @@ export function toJobListing(job: Omit<JobRecord, "application">): JobListing {
     daysLeft: job.daysLeft,
     match: job.match.percentage,
     matchLabel: job.match.label,
+    isNew: job.isNew ?? false,
   };
 }

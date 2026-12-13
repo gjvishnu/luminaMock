@@ -254,7 +254,7 @@ function RecommendationTable({
   return (
     <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1180px] border-collapse text-left text-[10px] sm:text-xs">
+        <table className="w-full min-w-[900px] border-collapse text-left text-[10px] sm:text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-700">
               <th className="w-[175px] border-b border-slate-200 px-3 py-3 font-semibold">Drive / Job Role</th>
@@ -266,14 +266,13 @@ function RecommendationTable({
                   ● {response.matchBands.map((band) => `${band.label[0]} ${band.min}+`).join(" / ")}
                 </span>
               </th>
-              <th className="w-[385px] border-b border-slate-200 px-3 py-3 font-semibold">Department-wise Eligibility (Eligible Students)</th>
               <th className="w-[160px] border-b border-slate-200 px-3 py-3 text-center font-semibold">Actions</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-10 text-center text-slate-500">No drives match these filters.</td>
+                <td colSpan={5} className="px-3 py-10 text-center text-slate-500">No drives match these filters.</td>
               </tr>
             )}
             {rows.map((row) => (
@@ -300,7 +299,6 @@ function RecommendationTable({
                   </button>
                 </td>
                 <td className="px-3 py-3"><MatchDistribution row={row} /></td>
-                <td className="px-3 py-3"><DepartmentEligibility row={row} /></td>
                 <td className="px-3 py-3">
                   <div className="mt-6 flex justify-center">
                     <button type="button" onClick={() => onViewDetail(row)} className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-cyan-500 px-3 text-[10px] font-semibold text-white shadow-xs transition hover:bg-cyan-600">
@@ -370,26 +368,6 @@ function MatchDistribution({ row }: { row: RecommendationRow }) {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-function DepartmentEligibility({ row }: { row: RecommendationRow }) {
-  if (row.departments.length === 0) {
-    return <p className="mt-6 text-[10px] text-slate-400">No students meet this role&apos;s criteria yet.</p>;
-  }
-  const maxValue = Math.max(...row.departments.map((entry) => entry.eligible));
-  return (
-    <div className="space-y-1.5">
-      {row.departments.map((entry) => (
-        <div key={entry.department.id ?? "none"} className="flex items-center gap-2 text-[10px] font-medium text-slate-700">
-          <span className="w-20 shrink-0 truncate" title={entry.department.name}>{entry.department.name}</span>
-          <span className="h-1.5 flex-1 rounded-full bg-slate-100">
-            <span className="block h-full rounded-full bg-cyan-500" style={{ width: `${(entry.eligible / maxValue) * 100}%` }} />
-          </span>
-          <span className="w-[72px] shrink-0 text-right font-semibold text-slate-700">{entry.eligible} ({entry.percentage}%)</span>
-        </div>
-      ))}
     </div>
   );
 }

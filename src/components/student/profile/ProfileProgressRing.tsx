@@ -1,4 +1,15 @@
-export function ProfileProgressRing({ value, label, color = "#06b6d4" }: { value: number; label: string; color?: string }) {
+export function ProfileProgressRing({
+  value,
+  label,
+  caption = "complete",
+  color = "#06b6d4",
+}: {
+  value: number;
+  label: string;
+  /** The word under the percentage. */
+  caption?: string;
+  color?: string;
+}) {
   const radius = 45;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (value / 100) * circumference;
@@ -11,7 +22,7 @@ export function ProfileProgressRing({ value, label, color = "#06b6d4" }: { value
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-2xl font-bold leading-none text-slate-800">{value}%</span>
-        <span className="mt-1 text-[10px] font-medium text-slate-500">complete</span>
+        <span className="mt-1 text-[10px] font-medium text-slate-500">{caption}</span>
       </div>
     </div>
   );

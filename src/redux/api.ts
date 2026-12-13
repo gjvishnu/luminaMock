@@ -108,8 +108,21 @@ export type StudentResumeInfo = {
   url?: string | null;
   fileName?: string | null;
   fileSize?: number | null;
+  /** Set when the PDF itself is stored in Lumina; `url` is then the download API, which needs the login token. */
+  mimeType?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
+};
+
+/** The resume returned by the resume APIs. */
+export type ResumeRecord = {
+  id: string;
+  url: string;
+  fileName: string | null;
+  fileSize: number | null;
+  mimeType: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type StudentRecord = {
@@ -178,6 +191,8 @@ export type StudentFilterOptions = {
 };
 
 export type StudentAttentionKey =
+  /** Active STUDENT accounts that have no student profile yet. */
+  | "PROFILE_NOT_CREATED"
   | "LOW_CGPA"
   | "ACTIVE_BACKLOGS"
   | "NO_RESUME"
@@ -216,10 +231,14 @@ export type AttentionStudentsParams = {
 };
 
 export type AttentionStudent = {
-  id: string;
+  /** The student record; null for an account that has no student profile yet. */
+  id: string | null;
+  userUuid?: string;
+  /** False for an account that has no student profile yet. */
+  profileCompleted?: boolean;
   name: string | null;
   email: string;
-  registrationNumber: string;
+  registrationNumber: string | null;
   department: { id: string; name: string } | null;
   batch: number | null;
   semester: number | null;
@@ -335,6 +354,7 @@ export type StudentProfileRecord = {
   dateOfBirth: string | null;
   location: string | null;
   status: ApiStatus;
+  resume?: StudentResumeInfo;
   createdAt: string;
   updatedAt: string;
 };
@@ -626,6 +646,8 @@ export type JobRecord = {
   // null until the student applies for this job.
   application: { id: string; status: ApplicationStatusValue; appliedAt: string } | null;
   createdAt: string;
+  /** The student has an unread "new job" notification for it (not opened yet). In the job detail response: true when this view cleared it. */
+  isNew?: boolean;
 };
 
 export type JobDetailRecord = JobRecord & {
@@ -848,7 +870,7 @@ export type RoleStudentDetailResponse = {
   eligibleStudents: number;
   student: RecommendedStudent & {
     phone: string | null;
-    resume: { url: string; fileName: string | null } | null;
+    resume: { url: string; fileName: string | null; mimeType: string | null } | null;
     projects: { id: string; title: string; projectType: string; technologies: string[] }[];
     internships: { id: string; title: string; companyName: string; startDate: string; endDate: string | null }[];
     missingSkills: { id: string; name: string }[];
@@ -987,6 +1009,9 @@ export type DriveApplicantsResponse = {
 
 export type InsightTone = "positive" | "negative" | "attention";
 
+/** The five Lumina Insights sections on the admin Dashboard. */
+export type InsightSectionKey = "readiness" | "skillGap" | "compatibility" | "growth" | "actions";
+
 export type InsightStudent = {
   id: string;
   name: string | null;
@@ -996,18 +1021,25 @@ export type InsightStudent = {
   batch: number | null;
   cgpa: number | null;
   backlogs: number | null;
+  /** Placement readiness score (%): average of academics, technical skills, projects and interview performance. */
   readiness: number;
   applications: number;
   placed: boolean;
-  /** Why this student is in the insight, e.g. "CGPA 5.8 · 2 backlogs". */
+  /** Why this student is in the insight, e.g. "Missing Excel · readiness 64%". */
   reason: string;
 };
 
 export type LuminaInsight = {
   key: string;
-  /** The rule, e.g. HIGH_READINESS, LOW_READINESS, AT_RISK_UNPLACED. */
+  section: InsightSectionKey;
+  /** The rule, e.g. READINESS_SCORE, SKILL_GAP, BEST_FIT, LEARN_SKILL, APPLY_REMINDER. */
   type: string;
+  /** positive: good news; negative: a problem; attention: worth acting on. */
   tone: InsightTone;
+  /** Next Best Actions only: 1 is the most important. */
+  priority?: number;
+  /** READINESS_SCORE only: the college average of each pillar (null: nothing to measure yet). */
+  pillars?: { key: string; label: string; value: number | null }[];
   /** A finding about one department, or about the whole college. */
   scope: { type: "department" | "college"; department: { id: string | null; name: string } | null };
   /** College-wide insights: affected students per department, most first. */
@@ -1021,25 +1053,6 @@ export type LuminaInsight = {
   metrics: Record<string, string | number>;
   studentCount: number;
   students?: InsightStudent[];
-};
-
-/** College-wide or one department's placement metrics (percentages are 0–100). */
-export type InsightMetrics = {
-  students: number;
-  avgReadiness: number | null;
-  avgCgpa: number | null;
-  placed: number;
-  placementRate: number;
-  applied: number;
-  applicationRate: number;
-  withResume: number;
-  resumeRate: number;
-  academicGaps: number;
-  academicGapRate: number;
-  lowReadiness: number;
-  atRisk: number;
-  missingResume: number;
-  missedOpportunities: number;
 };
 
 /** GET /api/admin/insights: Lumina Insights on the admin Dashboard. */
@@ -1057,22 +1070,14 @@ export type LuminaInsightsResponse = {
   summary: {
     students: number;
     notEligible: number;
-    departments: number;
-    collegeReadiness: number | null;
-    collegePlacementRate: number;
-    positive: number;
-    negative: number;
-    attention: number;
+    /** College placement readiness score (%), or null with no students. */
+    readinessScore: number | null;
+    openRoles: number;
+    insights: number;
   };
-  college: InsightMetrics;
-  departments: (InsightMetrics & {
-    department: { id: string | null; name: string };
-    notEligible: number;
-    status: "strong" | "steady" | "weak" | "no-data";
-    statusLabel: string;
-  })[];
+  /** The first insight of each section. */
   highlights: LuminaInsight[];
-  groups: { tone: InsightTone; label: string; description: string; insights: LuminaInsight[] }[];
+  groups: { key: InsightSectionKey; label: string; description: string; insights: LuminaInsight[] }[];
 };
 
 export type ApplicationStatusValue = "APPLIED" | "SHORTLISTED" | "INTERVIEW" | "REJECTED" | "SELECTED" | "WITHDRAWN";
@@ -1214,7 +1219,142 @@ export type JobListResponse = {
   missingProfileFields: string[];
 };
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
+/** GET /api/jobs/:roleId/match: "Your Match" and "Tips Before Applying" on the Job Details screen. */
+export type JobMatchCheck = { key: string; status: "met" | "missing" | "info"; text: string };
+export type JobTip = { key: string; text: string; action: { label: string; to: string } | null };
+export type JobMatchResponse = {
+  roleId: string;
+  match: {
+    percentage: number;
+    label: "Excellent" | "Great" | "Good" | "Fair";
+    headline: string;
+    message: string;
+    matchedSkills: number;
+    totalSkills: number;
+    missingSkills: { id: string; skill: string }[];
+    checks: JobMatchCheck[];
+    improveAction: { label: string; to: string } | null;
+  };
+  tips: JobTip[];
+};
+
+/** GET /api/companies/:companyId/reviews: "Reviews from Students" on the Job Details screen. */
+export type CompanyReview = {
+  id: string;
+  rating: number;
+  comment: string | null;
+  author: string;
+  anonymous: boolean;
+  mine: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type CompanyReviewsResponse = {
+  company: { id: string; name: string };
+  summary: { count: number; averageRating: number | null; distribution: Record<string, number> };
+  data: CompanyReview[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  viewer: { canReview: boolean; myReview: CompanyReview | null } | null;
+};
+
+export type NotificationType = "NEW_JOB" | "APPLICATION_STATUS";
+
+/** A student's in-app notification (GET /api/notifications, and the socket's notification:new). */
+export type StudentNotification = {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  driveRoleId: string | null;
+  applicationId: string | null;
+  applicationStatus: ApplicationStatusValue | null;
+  readAt: string | null;
+  read: boolean;
+  createdAt: string;
+};
+
+/** Bell counts (total, newJobs, updates), plus unseenJobs: new jobs not yet seen on the Jobs
+ * screen, shown as the "New update" badge on the sidebar's Jobs item. */
+export type NotificationUnread = { total: number; newJobs: number; updates: number; unseenJobs: number };
+
+export type NotificationListResponse = {
+  data: StudentNotification[];
+  unread: NotificationUnread;
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+};
+
+export type NotificationListParams = {
+  page?: number;
+  pageSize?: number;
+  type?: NotificationType;
+  unreadOnly?: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Announcements (Create Announcement screen). Email is the only channel sent for now.
+
+export type AnnouncementAudience = "ALL_STUDENTS" | "ELIGIBLE_STUDENTS" | "SELECTED_STUDENTS";
+export type AnnouncementChannel = "EMAIL" | "SMS" | "WHATSAPP" | "IN_APP";
+/** SENT: every email accepted; PARTIAL: some failed; FAILED: none sent (editable again). */
+export type AnnouncementStatus = "DRAFT" | "SENT" | "PARTIAL" | "FAILED";
+
+export type AnnouncementAttachment = { id: string; fileName: string; mimeType: string; fileSize: number; createdAt: string };
+
+export type Announcement = {
+  id: string;
+  title: string;
+  message: string;
+  audience: AnnouncementAudience | null;
+  departmentIds: string[];
+  batches: number[];
+  semesters: number[];
+  channels: AnnouncementChannel[];
+  status: AnnouncementStatus;
+  recipientCount: number;
+  emailsSent: number;
+  emailsFailed: number;
+  lastError: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string | null;
+  attachments: AnnouncementAttachment[];
+};
+
+export type AnnouncementOptions = {
+  audiences: { value: AnnouncementAudience; label: string; description: string }[];
+  departments: { id: string; name: string }[];
+  batches: number[];
+  semesters: number[];
+  channels: { value: AnnouncementChannel; label: string; available: boolean }[];
+  email: { configured: boolean; fromEmail: string | null; fromName: string };
+  limits: { titleMax: number; messageMax: number; maxAttachments: number; maxFileBytes: number; maxTotalBytes: number; extensions: string[] };
+};
+
+export type AnnouncementFilters = {
+  audience: AnnouncementAudience;
+  departmentIds?: string[];
+  batches?: number[];
+  semesters?: number[];
+};
+
+export type AnnouncementInput = {
+  title: string;
+  message: string;
+  audience: AnnouncementAudience | null;
+  departmentIds: string[];
+  batches: number[];
+  semesters: number[];
+  channels: AnnouncementChannel[];
+  /** New files, base64 encoded. */
+  attachments: { fileName: string; content: string }[];
+  /** Update only: saved attachments to keep. */
+  keepAttachmentIds?: string[];
+  /** true: send it now by email. */
+  send?: boolean;
+};
+
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 const rawBaseQuery = fetchBaseQuery({
     baseUrl: API_BASE_URL,
@@ -1226,7 +1366,10 @@ const rawBaseQuery = fetchBaseQuery({
         headers.set("Authorization", `Bearer ${accessToken}`);
       }
 
-      headers.set("Content-Type", "application/json");
+      // A request that sends a file sets its own Content-Type.
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
       return headers;
     },
   });
@@ -1251,7 +1394,7 @@ const baseQueryWithAuthExpiry: BaseQueryFn<string | FetchArgs, unknown, FetchBas
 
 export const authApi = createApi({
   reducerPath: "authApi",
-  tagTypes: ["Users", "Students", "Skills", "Departments", "Degrees", "Companies", "Drives", "Jobs", "Applications"],
+  tagTypes: ["Users", "Students", "Skills", "Departments", "Degrees", "Companies", "Drives", "Jobs", "Applications", "Notifications", "Announcements"],
   baseQuery: baseQueryWithAuthExpiry,
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, LoginCredentials>({
@@ -1292,6 +1435,16 @@ export const authApi = createApi({
         { type: "Users", id: userUuid },
         { type: "Students", id: "LIST" },
       ],
+    }),
+    /** Bulk drive create: one result per drive, in the order sent. */
+    bulkCreateDrives: builder.mutation<BulkCreateDrivesResponse, BulkDriveInput[]>({
+      query: (drives) => ({ url: "/api/drives/bulk", method: "POST", body: { drives } }),
+      invalidatesTags: ["Drives", "Jobs", "Companies", "Departments", "Skills"],
+    }),
+    /** Bulk create (admin only): one result per row, in the order sent. */
+    bulkCreateUsers: builder.mutation<BulkCreateUsersResponse, BulkUserInput[]>({
+      query: (users) => ({ url: "/api/users/bulk", method: "POST", body: { users } }),
+      invalidatesTags: [{ type: "Users", id: "LIST" }, { type: "Students", id: "LIST" }],
     }),
     deactivateUser: builder.mutation<unknown, string>({
       query: (userUuid) => ({
@@ -1374,6 +1527,30 @@ export const authApi = createApi({
         method: "PUT",
         body: { skillIds },
       }),
+    }),
+    // Uploads the PDF itself; it is stored in the database and replaces the old resume.
+    uploadResumeFile: builder.mutation<{ resume: ResumeRecord }, { studentId: string; file: File }>({
+      query: ({ studentId, file }) => ({
+        url: `/api/students/${studentId}/resume/file`,
+        method: "PUT",
+        params: { fileName: file.name },
+        headers: { "Content-Type": "application/pdf" },
+        body: file,
+      }),
+      invalidatesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Students", id: "INSIGHTS" },
+      ],
+    }),
+    deleteResume: builder.mutation<{ message: string }, string>({
+      query: (studentId) => ({
+        url: `/api/students/${studentId}/resume`,
+        method: "DELETE",
+      }),
+      invalidatesTags: [
+        { type: "Students", id: "LIST" },
+        { type: "Students", id: "INSIGHTS" },
+      ],
     }),
     getInternships: builder.query<InternshipRecord[], string>({
       query: (studentId) => `/api/students/${studentId}/internships`,
@@ -1560,6 +1737,73 @@ export const authApi = createApi({
       query: ({ roleId, studentId }) => ({ url: `/api/jobs/${roleId}`, params: { studentId } }),
       providesTags: (_result, _error, { roleId }) => [{ type: "Drives", id: "LIST" }, { type: "Jobs", id: roleId }],
     }),
+    getJobMatch: builder.query<JobMatchResponse, { roleId: string; studentId: string }>({
+      query: ({ roleId, studentId }) => ({ url: `/api/jobs/${roleId}/match`, params: { studentId } }),
+      // Profile edits (skills, resume, projects) and drive changes change the match and tips.
+      providesTags: (_result, _error, { roleId }) => [
+        { type: "Jobs", id: roleId },
+        { type: "Jobs", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+        { type: "Students", id: "LIST" },
+        "Skills",
+      ],
+    }),
+    getAnnouncementOptions: builder.query<AnnouncementOptions, void>({
+      query: () => "/api/announcements/options",
+    }),
+    /** How many students an audience reaches. */
+    getAnnouncementRecipients: builder.query<{ count: number }, AnnouncementFilters>({
+      query: ({ audience, departmentIds = [], batches = [], semesters = [] }) => ({
+        url: "/api/announcements/recipients",
+        params: {
+          audience,
+          ...(departmentIds.length ? { departmentIds: departmentIds.join(",") } : {}),
+          ...(batches.length ? { batches: batches.join(",") } : {}),
+          ...(semesters.length ? { semesters: semesters.join(",") } : {}),
+        },
+      }),
+    }),
+    getAnnouncements: builder.query<{ data: Announcement[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } }, { status?: AnnouncementStatus; pageSize?: number } | void>({
+      query: (params) => ({ url: "/api/announcements", params: params ?? undefined }),
+      providesTags: [{ type: "Announcements", id: "LIST" }],
+    }),
+    /** Saves a draft, or sends at once with send: true. */
+    createAnnouncement: builder.mutation<{ announcement: Announcement }, AnnouncementInput>({
+      query: (body) => ({ url: "/api/announcements", method: "POST", body }),
+      invalidatesTags: [{ type: "Announcements", id: "LIST" }],
+    }),
+    updateAnnouncement: builder.mutation<{ announcement: Announcement }, { id: string; body: AnnouncementInput }>({
+      query: ({ id, body }) => ({ url: `/api/announcements/${id}`, method: "PUT", body }),
+      invalidatesTags: [{ type: "Announcements", id: "LIST" }],
+    }),
+    deleteAnnouncement: builder.mutation<{ message: string }, string>({
+      query: (id) => ({ url: `/api/announcements/${id}`, method: "DELETE" }),
+      invalidatesTags: [{ type: "Announcements", id: "LIST" }],
+    }),
+    getCompanyReviews: builder.query<CompanyReviewsResponse, { companyId: string; pageSize?: number }>({
+      query: ({ companyId, pageSize }) => ({ url: `/api/companies/${companyId}/reviews`, params: pageSize ? { pageSize } : undefined }),
+      providesTags: (_result, _error, { companyId }) => [{ type: "Companies", id: `reviews:${companyId}` }],
+    }),
+    // Students only. Live updates arrive over Socket.IO (see notifications/useNotificationSocket.ts),
+    // which invalidates the "Notifications" tag.
+    getNotifications: builder.query<NotificationListResponse, NotificationListParams | void>({
+      query: (params) => ({ url: "/api/notifications", params: params ?? undefined }),
+      providesTags: [{ type: "Notifications", id: "LIST" }],
+    }),
+    markNotificationRead: builder.mutation<{ notification: StudentNotification; unread: NotificationUnread }, string>({
+      query: (id) => ({ url: `/api/notifications/${id}/read`, method: "PATCH" }),
+      invalidatesTags: [{ type: "Notifications", id: "LIST" }],
+    }),
+    /** Marks every application update as read; new-job notifications stay until the job is opened. */
+    markAllNotificationsRead: builder.mutation<{ updated: number; unread: NotificationUnread }, void>({
+      query: () => ({ url: "/api/notifications/read-all", method: "PATCH" }),
+      invalidatesTags: [{ type: "Notifications", id: "LIST" }],
+    }),
+    /** The Jobs screen was opened: clears the sidebar's "New update" badge and marks the new jobs in the bell as read.
+     * Callers patch the bell cache themselves (see notifications/useUnseenJobs.ts). */
+    markJobsSeen: builder.mutation<{ updated: number; unread: NotificationUnread }, void>({
+      query: () => ({ url: "/api/notifications/jobs-seen", method: "PATCH" }),
+    }),
     getStudentDashboard: builder.query<StudentDashboardResponse, StudentDashboardParams>({
       query: (params) => ({ url: "/api/students/dashboard", params }),
       // Applying for a job, or a drive change, updates the drives, recommendations and activity counts.
@@ -1741,6 +1985,65 @@ export const authApi = createApi({
   }),
 });
 
+export type BackendUserRole = "STUDENT" | "PLACEMENT_OFFICER" | "ADMIN" | "RECRUITER";
+
+export type BulkUserInput = { email: string; password: string; role: BackendUserRole };
+
+export type BulkUserResultStatus = "created" | "restored" | "skipped" | "failed";
+
+/** POST /api/users/bulk */
+export type BulkCreateUsersResponse = {
+  message: string;
+  summary: { total: number; created: number; restored: number; skipped: number; failed: number };
+  /** One per row sent, in the same order; `row` is 1-based. */
+  results: { row: number; email: string; role: string; status: BulkUserResultStatus; message: string | null }[];
+};
+
+/** One drive of POST /api/drives/bulk: company, departments and skills by name. */
+export type BulkDriveInput = {
+  ref: string;
+  company: { name: string; location?: string | null };
+  driveDate: string;
+  driveTime: string;
+  venue: string;
+  registrationEndDate: string;
+  status: DriveStatus;
+  roles: {
+    jobRole: string;
+    jobLocation: string;
+    jobType: string;
+    ctcPackage: string;
+    numberOfOpenings: number;
+    graduationYears: number[];
+    minimumCgpa: number;
+    maximumBacklogs: number;
+    degrees: string[];
+    departments: string[];
+    skills: string[];
+    selectionProcesses: string[];
+    otherCriteria: string[];
+    jobDescription?: string | null;
+    jdPdfUrl?: string | null;
+  }[];
+};
+
+export type BulkCreateDrivesResponse = {
+  message: string;
+  summary: { total: number; created: number; skipped: number; failed: number; rolesCreated: number };
+  /** One per drive sent, in the same order. */
+  results: {
+    index: number;
+    ref: string | null;
+    company: string;
+    roles: number;
+    status: "created" | "skipped" | "failed";
+    message: string | null;
+    driveId?: string;
+    /** What the upload had to create because it did not exist yet. */
+    created?: { company: string | null; departments: string[]; skills: string[] };
+  }[];
+};
+
 export type DetonatorTarget =
   | "drives"
   | "jobs"
@@ -1775,6 +2078,18 @@ export type DetonateResponse = {
 };
 
 export const {
+  useGetJobMatchQuery,
+  useGetCompanyReviewsQuery,
+  useGetNotificationsQuery,
+  useGetAnnouncementOptionsQuery,
+  useGetAnnouncementRecipientsQuery,
+  useGetAnnouncementsQuery,
+  useCreateAnnouncementMutation,
+  useUpdateAnnouncementMutation,
+  useDeleteAnnouncementMutation,
+  useMarkNotificationReadMutation,
+  useMarkAllNotificationsReadMutation,
+  useMarkJobsSeenMutation,
   useLoginMutation,
   useLogoutMutation,
   useGetUsersQuery,
@@ -1796,6 +2111,8 @@ export const {
   useUpdateStudentMutation,
   useGetStudentSkillsQuery,
   useReplaceStudentSkillsMutation,
+  useUploadResumeFileMutation,
+  useDeleteResumeMutation,
   useGetInternshipsQuery,
   useCreateInternshipMutation,
   useUpdateInternshipMutation,
@@ -1852,4 +2169,6 @@ export const {
   useDeleteDriveRoleMutation,
   useDetonateMutation,
   useDetonateEverythingMutation,
+  useBulkCreateUsersMutation,
+  useBulkCreateDrivesMutation,
 } = authApi;

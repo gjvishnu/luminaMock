@@ -200,12 +200,12 @@ export function StudentAttentionModal({
                 </tr>
               ) : (
                 students.map((student) => (
-                  <tr key={student.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
+                  <tr key={student.id ?? student.userUuid ?? student.email} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
                     <td className="max-w-[220px] px-3 py-2.5">
                       <p className="truncate font-semibold text-slate-800">{student.name || "Name not added"}</p>
                       <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">{student.email}</p>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-600">{student.registrationNumber}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{student.registrationNumber ?? "—"}</td>
                     <td className="max-w-[180px] truncate px-3 py-2.5 text-slate-600" title={student.department?.name}>
                       {student.department?.name ?? "—"}
                     </td>
@@ -217,14 +217,21 @@ export function StudentAttentionModal({
                       <span className="line-clamp-2 text-slate-700" title={student.detail}>{student.detail}</span>
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/students/${student.id}`)}
-                        className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-[11px] font-medium text-cyan-600 transition hover:bg-cyan-50"
-                      >
-                        <Eye size={13} />
-                        View
-                      </button>
+                      {student.id ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/students/${student.id}`)}
+                          className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-[11px] font-medium text-cyan-600 transition hover:bg-cyan-50"
+                        >
+                          <Eye size={13} />
+                          View
+                        </button>
+                      ) : (
+                        // No student profile yet, so there is nothing to open.
+                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700" title="This student has not created their profile yet">
+                          No profile yet
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))

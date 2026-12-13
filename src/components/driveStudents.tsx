@@ -34,6 +34,7 @@ import {
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { handleResumeLinkClick, isStoredResume, resumeHref } from "./student/shared/resumeFile";
 
 // Drive Students: one job role's eligible students, ranked by fit score.
 // Data: GET /api/recommendations/roles/:roleId/students and .../students/:studentId.
@@ -545,7 +546,13 @@ function downloadProfile({ role, student }: RoleStudentDetailResponse) {
     `Missing skills: ${student.missingSkills.map((skill) => skill.name).join(", ") || "—"}`,
     `Other skills: ${student.skills.filter((skill) => !skill.matched).map((skill) => skill.name).join(", ") || "—"}`,
     `Application: ${student.application ? APPLICATION_LABELS[student.application.status] : "Not applied"}`,
-    `Resume: ${student.resume?.url ?? "Not uploaded"}`,
+    `Resume: ${
+      !student.resume
+        ? "Not uploaded"
+        : isStoredResume(student.resume)
+          ? `Uploaded to Lumina (${student.resume.fileName ?? "resume.pdf"})`
+          : student.resume.url
+    }`,
     "",
     "Projects:",
     ...(student.projects.length ? student.projects.map((project) => `  - ${project.title} (${project.technologies.join(", ") || project.projectType})`) : ["  —"]),
@@ -650,7 +657,13 @@ function StudentDetailsDialog({ roleId, studentId, onClose }: { roleId: string; 
                 <p className="flex items-center gap-2">
                   <FileText size={14} className="text-slate-400" />
                   {student.resume ? (
-                    <a href={student.resume.url} target="_blank" rel="noreferrer" className="text-cyan-600 hover:underline">
+                    <a
+                      href={resumeHref(student.resume)}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(event) => student.resume && handleResumeLinkClick(event, student.resume)}
+                      className="text-cyan-600 hover:underline"
+                    >
                       {student.resume.fileName ?? "View resume"}
                     </a>
                   ) : (

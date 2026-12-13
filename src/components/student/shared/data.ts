@@ -165,19 +165,7 @@ export const studentProfileData = {
     { id: "1", isVerified: true, role: "Frontend Developer Intern", company: "BlueOrbit Technologies", duration: "May 2025 – Jul 2025", description: "Built responsive dashboard screens and reusable React components.", certificateFile: "BlueOrbit_Certificate.pdf", certificateSize: "1.2 MB" },
     { id: "2", isVerified: true, role: "Software Engineering Intern", company: "Lumina Labs", duration: "Jan 2025 – Mar 2025", description: "Worked on REST APIs, database queries, and automated testing.", certificateFile: "LuminaLabs_Intern_Certificate.pdf", certificateSize: "1.1 MB" },
   ],
-  resume: { name: "Arjun_Mehta_Resume_2026.pdf", size: "1.2 MB", updated: "28 Aug 2026" },
-  sports: [
-    { id: "1", title: "University Cricket Team", detail: "Vice Captain · Inter-college runner-up", period: "2024 – 2026", certificateFile: "cricket_certificate.jpg" },
-    { id: "2", title: "100m Athletics", detail: "Department sports meet · Gold medal", period: "2025", certificateFile: "athletics_certificate.pdf" },
-  ],
-  extracurriculars: [
-    { id: "1", title: "Coding Club Lead", detail: "Organised weekly problem-solving sessions for 60+ students.", period: "2024 – Present", certificateFile: "coding_club_certificate.pdf" },
-    { id: "2", title: "Placement Cell Volunteer", detail: "Supported employer events and student interview coordination.", period: "2025", certificateFile: "" },
-  ],
-  awards: [
-    { id: "1", title: "Hackathon Winner", detail: "1st place · Lumina Buildathon 2025", year: "2025", certificateFile: "hackathon_certificate.pdf" },
-    { id: "2", title: "Academic Excellence Award", detail: "Top 10% of the department", year: "2024", certificateFile: "academic_award.pdf" },
-  ],
+  resume: { name: "Arjun_Mehta_Resume_2026.pdf", size: "1.2 MB", updated: "28 Aug 2026", url: "", mimeType: "" },
 };
 
 export const emptyStudentProfile: ProfileData = {
@@ -203,10 +191,7 @@ export const emptyStudentProfile: ProfileData = {
   skillsList: [],
   projects: [],
   internships: [],
-  resume: { name: "No resume uploaded", size: "", updated: "" },
-  sports: [],
-  extracurriculars: [],
-  awards: [],
+  resume: { name: "No resume uploaded", size: "", updated: "", url: "", mimeType: "" },
 };
 
 export const placementFeedbackByCompany: Record<string, PlacementFeedbackInsight> = {

@@ -1,25 +1,20 @@
-import { AcademicPerformanceCard } from "../profile/AcademicPerformanceCard";
-import { AwardsCard } from "../profile/AwardsCard";
 import { BasicDetailsCard } from "../profile/BasicDetailsCard";
-import { ExtracurricularsCard } from "../profile/ExtracurricularsCard";
 import { InternshipsCard } from "../profile/InternshipsCard";
-import { PlacementReadinessCard } from "../profile/PlacementReadinessCard";
-import { ProfileCompletionCard } from "../profile/ProfileCompletionCard";
+import { ProfileStrengthCard } from "../profile/ProfileStrengthCard";
 import { ProfileGroup } from "../profile/ProfileGroup";
 import { ProjectsCard } from "../profile/ProjectsCard";
 import { ResumeCard } from "../profile/ResumeCard";
 import { SkillsCard } from "../profile/SkillsCard";
-import { SportsPrizesCard } from "../profile/SportsPrizesCard";
 import { PageHeader } from "../shared/PageHeader";
 import { ProfileChip } from "../shared/ProfileChip";
 import type { ProfileData } from "../shared/types";
 import { ProfileLoadError, ProfileLoading } from "../profile/ProfileStatus";
 import { useStudentDetailsData } from "./useStudentDetailsData";
-import { ArrowLeft, BriefcaseBusiness, Building2, Clock3, FileText, GraduationCap, Trophy } from "lucide-react";
+import { ArrowLeft, BriefcaseBusiness, Building2, Clock3, FileText, GraduationCap } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
-const ignoreProfileChange = () => {};
-const ignoreNotice = () => {};
+// The read-only Resume card only reports a resume that could not be opened.
+const showResumeError = (message: string) => window.alert(message);
 
 export function StudentDetails() {
   const { studentId = "" } = useParams();
@@ -80,27 +75,16 @@ function StudentDetailsContent({ profile }: { profile: ProfileData }) {
         </div>
       </section>
 
-      <div className="grid items-stretch gap-4 lg:grid-cols-2">
-        <ProfileCompletionCard profile={profile} />
-        <PlacementReadinessCard emptyMessage="Readiness score is not available yet." />
-      </div>
+      <ProfileStrengthCard profile={profile} />
 
       <ProfileGroup
         title="Basic Information & Academic Performance"
-        description="Student personal details and academic progress."
+        description="Student personal details, academic details and resume."
         icon={GraduationCap}
       >
-        <div className="grid items-stretch gap-4 xl:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-4">
-            <BasicDetailsCard profile={profile} />
-            <ResumeCard profile={profile} onProfileChange={ignoreProfileChange} readOnly onNotice={ignoreNotice} />
-          </div>
-
-          <AcademicPerformanceCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={ignoreNotice}
-          />
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <BasicDetailsCard profile={profile} />
+          <ResumeCard profile={profile} readOnly onNotice={showResumeError} />
         </div>
       </ProfileGroup>
 
@@ -116,30 +100,6 @@ function StudentDetailsContent({ profile }: { profile: ProfileData }) {
           </div>
 
           <ProjectsCard profile={profile} />
-        </div>
-      </ProfileGroup>
-
-      <ProfileGroup
-        title="Activities & Recognition"
-        description="Achievements and student involvement."
-        icon={Trophy}
-      >
-        <div className="grid items-stretch gap-4 xl:grid-cols-3">
-          <ExtracurricularsCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={ignoreNotice}
-          />
-          <SportsPrizesCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={ignoreNotice}
-          />
-          <AwardsCard
-            profile={profile}
-            onProfileChange={ignoreProfileChange}
-            onNotice={ignoreNotice}
-          />
         </div>
       </ProfileGroup>
     </div>

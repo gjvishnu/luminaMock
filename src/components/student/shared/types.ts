@@ -13,6 +13,8 @@ export type JobListing = {
   daysLeft: number | null;
   match: number;
   matchLabel: string;
+  /** A new job the student hasn't opened yet (unread "new job" notification). */
+  isNew?: boolean;
 };
 
 export type StudentProfileSnapshot = {

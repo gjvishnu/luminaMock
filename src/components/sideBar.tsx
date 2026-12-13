@@ -13,10 +13,12 @@ import {
   UserCheck,
   UserRound,
   Users,
+  UploadCloud,
   X,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useUserRole } from "../context/useUserRole";
+import { useUnseenJobs } from "./notifications/useUnseenJobs";
 
 type MenuItem = {
   label: string;
@@ -65,7 +67,10 @@ const adminMenuSections: MenuSection[] = [
   ),
   {
     title: "DANGER ZONE",
-    items: [{ label: "Detonator", icon: Bomb, route: "detonator" }],
+    items: [
+      { label: "Detonator", icon: Bomb, route: "detonator" },
+      { label: "Bulk Update", icon: UploadCloud, route: "bulk-update" },
+    ],
   },
 ];
 
@@ -89,6 +94,8 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
   const location = useLocation();
   const { role } = useUserRole();
   const menuSections = role === "admin" ? adminMenuSections : role === "student" ? studentMenuSections : officerMenuSections;
+  // Students: a "New update" badge on Jobs while there are new matching jobs they haven't seen there yet.
+  const { count: unseenJobs } = useUnseenJobs();
 
   const isItemActive = (route: string) => {
     const current = location.pathname.replace(/\/+$/, "");
@@ -139,6 +146,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
               {section.items.map((item) => {
                 const Icon = item.icon;
                 const active = isItemActive(item.route);
+                const showBadge = item.route === "jobs" && unseenJobs > 0;
 
                 return (
                   <button
@@ -148,7 +156,17 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
                     onClick={() => handleNavigate(item.route)}
                   >
                     <Icon size={17} strokeWidth={1.8} className="shrink-0" />
-                    <span className="truncate text-[11px] font-medium">{item.label}</span>
+                    <span className={`${showBadge ? "shrink-0" : "truncate"} text-[11px] font-medium`}>{item.label}</span>
+                    {showBadge && (
+                      <span
+                        title={`${unseenJobs} new ${unseenJobs === 1 ? "job" : "jobs"}`}
+                        className="-ml-1 shrink-0 whitespace-nowrap rounded-full bg-red-50 px-1.5 py-0.5 text-[9px] font-semibold leading-none text-red-600 ring-1 ring-red-200"
+                      >
+                        {/* The sidebar is narrowest at 1024–1279px (15% wide): "New" fits there. */}
+                        <span className="lg:max-xl:hidden">New update</span>
+                        <span className="hidden lg:max-xl:inline">New</span>
+                      </span>
+                    )}
                   </button>
                 );
               })}

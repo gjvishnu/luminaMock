@@ -1,5 +1,6 @@
 import { type JobListParams, type JobListResponse, useGetJobsQuery } from "../../../redux/api";
 import { getApiErrorMessage } from "../../formHelpers";
+import { useMarkJobsSeenOnView } from "../../notifications/useUnseenJobs";
 import { ProfileLoadError, ProfileLoading } from "../profile/ProfileStatus";
 import { EmptyState } from "../shared/EmptyState";
 import { JobFilter } from "../shared/JobFilter";
@@ -30,18 +31,22 @@ const MISSING_FIELD_LABELS: Record<string, string> = {
 };
 
 export function StudentJobs() {
+  // Opening the Jobs screen clears the "New update" badge on the sidebar's Jobs item and the
+  // new jobs in the bell; the jobs that were new keep their NEW tag for this visit.
+  const newRoleIds = useMarkJobsSeenOnView();
+
   return (
     <RequireStudentRecord
       loadingLabel="Loading jobs..."
       emptyTitle="Complete your profile to see jobs"
       emptyDescription="Jobs are matched to your department, batch, CGPA and skills. Add your details to see the jobs you are eligible for."
     >
-      {(studentId) => <JobsList studentId={studentId} />}
+      {(studentId) => <JobsList studentId={studentId} newRoleIds={newRoleIds} />}
     </RequireStudentRecord>
   );
 }
 
-function JobsList({ studentId }: { studentId: string }) {
+function JobsList({ studentId, newRoleIds }: { studentId: string; newRoleIds: ReadonlySet<string> }) {
   const navigate = useNavigate();
   const [filters, setFilters] = useState({ ...ALL, sort: SORT_OPTIONS[0].label });
   const [page, setPage] = useState(1);
@@ -86,7 +91,10 @@ function JobsList({ studentId }: { studentId: string }) {
   };
 
   const hasFilters = Object.entries(ALL).some(([key, value]) => filters[key as keyof typeof ALL] !== value);
-  const jobs = (data?.data ?? []).map(toJobListing);
+  const jobs = (data?.data ?? []).map((job) => {
+    const listing = toJobListing(job);
+    return newRoleIds.has(listing.id) ? { ...listing, isNew: true } : listing;
+  });
   const pagination = data?.pagination;
   const missingFields = data?.missingProfileFields ?? [];
   const openJob = (jobId: string) => navigate(`/jobs/${jobId}`);

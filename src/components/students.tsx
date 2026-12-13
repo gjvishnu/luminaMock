@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   FileText,
   UserRound,
+  UserX,
   Ban,
   ArrowRight,
   ChevronDown,
@@ -35,6 +36,7 @@ import {
 import { Pagination } from "./student/shared/Pagination";
 import { StudentAttentionModal } from "./studentAttentionModal";
 import { downloadExcel, excelNumber, type ExcelRow } from "./exportExcel";
+import { handleResumeLinkClick, resumeHref } from "./student/shared/resumeFile";
 
 type FilterOption = { value: string; label: string };
 
@@ -94,6 +96,7 @@ const ATTENTION_STYLES: Record<
   StudentAttentionKey,
   { type: "danger" | "warning" | "purple" | "blue"; icon: LucideIcon }
 > = {
+  PROFILE_NOT_CREATED: { type: "danger", icon: UserX },
   LOW_CGPA: { type: "danger", icon: AlertTriangle },
   ACTIVE_BACKLOGS: { type: "warning", icon: AlertTriangle },
   NO_RESUME: { type: "warning", icon: FileText },
@@ -957,6 +960,7 @@ function getResumeStatus(student: StudentRecord): {
   label: string;
   url?: string;
   fileName?: string;
+  mimeType?: string;
 } | null {
   const value = getStudentValue(student, ["resume"]);
   const legacyUrl = getStudentValue(student, ["resumeUrl"]);
@@ -969,6 +973,7 @@ function getResumeStatus(student: StudentRecord): {
       label: uploaded ? "Uploaded" : info.label?.trim() || "Not uploaded",
       url: info.url ?? undefined,
       fileName: info.fileName ?? undefined,
+      mimeType: info.mimeType ?? undefined,
     };
   }
 
@@ -1521,9 +1526,10 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
                       <span className="text-[10px] text-gray-600 sm:text-xs">—</span>
                     ) : resume.uploaded && resume.url ? (
                       <a
-                        href={resume.url}
+                        href={resumeHref(resume)}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(event) => handleResumeLinkClick(event, resume)}
                         className="inline-flex max-w-full transition hover:opacity-80"
                       >
                         <StatusBadge

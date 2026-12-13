@@ -1,4 +1,5 @@
-import { type JobDetailRecord, useGetJobQuery } from "../../../redux/api";
+import { authApi, type JobDetailRecord, useGetJobMatchQuery, useGetJobQuery } from "../../../redux/api";
+import { useAppDispatch } from "../../../redux";
 import { getApiErrorMessage } from "../../formHelpers";
 import { ProfileLoadError, ProfileLoading } from "../profile/ProfileStatus";
 import { CompanyLogo } from "../shared/CompanyLogo";
@@ -10,7 +11,6 @@ import { AboutRole } from "./AboutRole";
 import { ApplyJobDialog } from "./ApplyJobDialog";
 import { AiPlacementInsights } from "./AiPlacementInsights";
 import { DetailSkills } from "./DetailSkills";
-import { DocumentsCard } from "./DocumentsCard";
 import { MatchCard } from "./MatchCard";
 import { ReviewsCard } from "./ReviewsCard";
 import { SelectionProcess } from "./SelectionProcess";
@@ -26,7 +26,7 @@ import {
   MapPin,
   Share2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 function getErrorStatus(error: unknown) {
@@ -50,6 +50,14 @@ export function StudentJobDetails() {
 function JobDetailsLoader({ roleId, studentId }: { roleId: string; studentId: string }) {
   const navigate = useNavigate();
   const { data, isLoading, error, refetch } = useGetJobQuery({ roleId, studentId }, { refetchOnMountOrArgChange: true });
+  const dispatch = useAppDispatch();
+  const clearedNewJob = data?.isNew === true;
+
+  // Opening a new job clears its notification on the server: refresh the bell and the NEW tags.
+  // (The socket also says so, but this covers a dropped connection.)
+  useEffect(() => {
+    if (clearedNewJob) dispatch(authApi.util.invalidateTags([{ type: "Notifications", id: "LIST" }, { type: "Jobs", id: "LIST" }]));
+  }, [clearedNewJob, dispatch]);
 
   if (isLoading) return <ProfileLoading label="Loading job..." />;
 
@@ -83,6 +91,10 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
   const [appliedAt, setAppliedAt] = useState<string | null>(null);
 
   const job = toJobListing(jobRecord);
+  // "Your Match" and "Tips Before Applying" come from one API; refetched on every visit so
+  // profile changes show up.
+  const matchQuery = useGetJobMatchQuery({ roleId: jobRecord.id, studentId }, { refetchOnMountOrArgChange: true });
+  const retryMatch = () => void matchQuery.refetch();
   const applicationDate = jobRecord.application?.appliedAt ?? appliedAt;
   const applied = Boolean(applicationDate);
   const batches = jobRecord.eligibility.graduationYears;
@@ -217,10 +229,9 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
           <AboutRole job={job} />
         </main>
         <aside className="space-y-3">
-          <MatchCard job={job} />
-          <DocumentsCard />
-          <TipsCard />
-          <ReviewsCard />
+          <MatchCard data={matchQuery.data} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
+          <TipsCard tips={matchQuery.data?.tips} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
+          <ReviewsCard companyId={jobRecord.company.id} companyName={jobRecord.company.name} />
         </aside>
       </div>
 

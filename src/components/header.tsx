@@ -9,6 +9,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Sidebar } from "./sideBar";
+import { NotificationBell } from "./notifications/NotificationBell";
+import { useNotificationSocket } from "./notifications/useNotificationSocket";
 import { type UserRole } from "../context/roleContext";
 import { useUserRole } from "../context/useUserRole";
 import { authApi, useGetStudentProfileQuery, useLogoutMutation } from "../redux/api";
@@ -73,6 +75,10 @@ export const Header = () => {
   const { data: studentProfile, isLoading: isProfileLoading } = useGetStudentProfileQuery(userId, {
     skip: !isStudent || !userId,
   });
+
+  // Live notifications are for students with a student record (students only for now).
+  const hasNotifications = isStudent && Boolean(studentProfile?.student?.id);
+  useNotificationSocket(hasNotifications);
 
   const roleLabel = (user?.role && BACKEND_ROLE_LABELS[user.role]) || ROLE_LABELS[role];
   const displayName = studentProfile?.student?.name?.trim() || nameFromEmail(user?.email) || roleLabel;
@@ -167,7 +173,14 @@ export const Header = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-5" ref={menusRef}>
-            {/* No notifications API exists yet, so there is no unread count to show. */}
+            {hasNotifications ? (
+              <NotificationBell
+                open={openMenu === "notifications"}
+                onToggle={() => toggleMenu("notifications")}
+                onClose={() => setOpenMenu(null)}
+              />
+            ) : (
+            // Admins, placement officers and students without a profile have no notifications yet.
             <div className="relative">
               <button
                 type="button"
@@ -193,6 +206,7 @@ export const Header = () => {
                 </div>
               )}
             </div>
+            )}
 
             <div className="relative">
               <button

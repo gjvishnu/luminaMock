@@ -16,6 +16,7 @@ import { Reports } from "./components/reports";
 import { ReportCompanyDetails } from "./components/reportCompanyDetails";
 import { StatusTracker } from "./components/statusTracker";
 import { Detonator } from "./components/detonator";
+import { BulkUpdate } from "./components/bulkUpdate";
 import { RoleProvider } from "./context/roleProvider";
 import { RequireAuth } from "./components/requireAuth";
 import { Login } from "./pages/login";
@@ -70,6 +71,15 @@ export const router = createBrowserRouter([
                   {
                     path: "actions",
                     element: <UserManagement />,
+                  },
+                  {
+                    path: "bulk-update",
+                    element: <BulkUpdate />,
+                  },
+                  {
+                    // Old address of the Users tab.
+                    path: "bulk-users",
+                    element: <Navigate to="/bulk-update" replace />,
                   },
                   {
                     path: "user-management",

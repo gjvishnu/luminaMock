@@ -24,7 +24,10 @@ export function JobTableRow({ job, onOpen }: { job: JobListing; onOpen: () => vo
         </span>
       </div>
       <div role="cell" className="min-w-0">
-        <p className="truncate font-semibold text-slate-800">{job.role}</p>
+        <p className="flex min-w-0 items-center gap-2 font-semibold text-slate-800">
+          <span className="truncate">{job.role}</span>
+          {job.isNew && <span className="shrink-0 rounded bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold leading-none tracking-wide text-white">NEW</span>}
+        </p>
         <SkillChips skills={job.skills} />
       </div>
       <div role="cell" className="flex items-center gap-2 text-slate-700">

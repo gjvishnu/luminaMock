@@ -4,8 +4,7 @@ import { ProfileChip } from "../shared/ProfileChip";
 import { getProfileCompletion } from "../shared/helpers";
 import { BasicDetailsCard } from "./BasicDetailsCard";
 import { InternshipsCard } from "./InternshipsCard";
-import { PlacementReadinessCard } from "./PlacementReadinessCard";
-import { ProfileCompletionCard } from "./ProfileCompletionCard";
+import { ProfileStrengthCard } from "./ProfileStrengthCard";
 import { ProfileGroup } from "./ProfileGroup";
 import { ProjectsCard } from "./ProjectsCard";
 import { ResumeCard } from "./ResumeCard";
@@ -16,19 +15,33 @@ import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, Clock3, File
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-const ignoreProfileChange = () => {};
-
 export function StudentProfile() {
   const data = useStudentProfileData();
 
   if (data.isLoading) return <ProfileLoading />;
   if (data.errorMessage || !data.result) return <ProfileLoadError message={data.errorMessage} onRetry={data.refetch} />;
 
-  return <ProfileContent profile={data.result.profile} isFreshUser={data.result.freshUser} />;
+  return (
+    <ProfileContent
+      initialProfile={data.result.profile}
+      studentId={data.result.student?.id ?? null}
+      isFreshUser={data.result.freshUser}
+    />
+  );
 }
 
-function ProfileContent({ profile, isFreshUser }: { profile: ProfileData; isFreshUser: boolean }) {
+function ProfileContent({
+  initialProfile,
+  studentId,
+  isFreshUser,
+}: {
+  initialProfile: ProfileData;
+  studentId: string | null;
+  isFreshUser: boolean;
+}) {
   const navigate = useNavigate();
+  // Uploading or deleting the resume updates it here, so completion and readiness update too.
+  const [profile, setProfile] = useState(initialProfile);
   const [notice, setNotice] = useState("");
   const handleStartEditing = () => navigate("/profile/edit");
   const currentCompletion = getProfileCompletion(profile);
@@ -90,10 +103,11 @@ function ProfileContent({ profile, isFreshUser }: { profile: ProfileData; isFres
             </div>
           </section>
 
-          <div className="grid items-stretch gap-4 lg:grid-cols-2">
-            <ProfileCompletionCard profile={profile} onComplete={handleStartEditing} />
-            <PlacementReadinessCard profile={profile} emptyMessage={isFreshUser ? "Add your details to start building your readiness." : undefined} />
-          </div>
+          <ProfileStrengthCard
+            profile={profile}
+            onComplete={handleStartEditing}
+            emptyMessage={isFreshUser ? "Add your details to start building your readiness." : undefined}
+          />
 
       {/* Group 1: Basic Information & Academic Performance */}
       <ProfileGroup
@@ -105,7 +119,8 @@ function ProfileContent({ profile, isFreshUser }: { profile: ProfileData; isFres
           <BasicDetailsCard profile={profile} />
           <ResumeCard
             profile={profile}
-            onProfileChange={ignoreProfileChange}
+            onProfileChange={setProfile}
+            studentId={studentId}
             onNotice={setNotice}
           />
         </div>
@@ -119,10 +134,10 @@ function ProfileContent({ profile, isFreshUser }: { profile: ProfileData; isFres
       >
         <div className="grid items-stretch gap-4 xl:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-4">
-            <SkillsCard profile={profile} />
-            <InternshipsCard profile={profile} />
+            <SkillsCard profile={profile} onAdd={() => navigate("/profile/edit?add=skills")} />
+            <InternshipsCard profile={profile} onAdd={() => navigate("/profile/edit?add=internships")} />
           </div>
-          <ProjectsCard profile={profile} />
+          <ProjectsCard profile={profile} onAdd={() => navigate("/profile/edit?add=projects")} />
         </div>
       </ProfileGroup>
     </div>

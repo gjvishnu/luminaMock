@@ -49,23 +49,34 @@ function validate(row: Row) {
   return errors;
 }
 
+const blankRow = (): Row => ({
+  key: `new-${Date.now()}-${Math.random()}`,
+  title: "",
+  projectType: "",
+  description: "",
+  technologies: [],
+});
+
+/** `startWithNewRow` opens the editor with an empty project to fill in, as if "Add Project" was clicked. */
 export function ProjectsEditor({
   initialProjects,
   studentId,
   skillOptions,
   isLoadingSkills,
   onSkillCreated,
+  startWithNewRow = false,
 }: {
   initialProjects: ProjectRecord[];
   studentId: string | null;
   skillOptions: SkillRecord[];
   isLoadingSkills: boolean;
   onSkillCreated: (skill: SkillRecord) => void;
+  startWithNewRow?: boolean;
 }) {
   const [createProject] = useCreateProjectMutation();
   const [updateProject] = useUpdateProjectMutation();
   const [deleteProject] = useDeleteProjectMutation();
-  const [rows, setRows] = useState(() => initialProjects.map(toRow));
+  const [rows, setRows] = useState(() => [...(startWithNewRow ? [blankRow()] : []), ...initialProjects.map(toRow)]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, Record<string, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -77,8 +88,7 @@ export function ProjectsEditor({
   };
 
   const handleAdd = () => {
-    const key = `new-${Date.now()}-${Math.random()}`;
-    setRows((current) => [{ key, title: "", projectType: "", description: "", technologies: [] }, ...current]);
+    setRows((current) => [blankRow(), ...current]);
   };
 
   const handleDelete = (row: Row) => {

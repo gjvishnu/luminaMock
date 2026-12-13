@@ -28,7 +28,10 @@ export function JobMobileCard({
           <p className="truncate text-xs font-semibold text-slate-500">
             {job.companyName}
           </p>
-          <h2 className="mt-1 text-sm font-bold text-slate-800">{job.role}</h2>
+          <h2 className="mt-1 flex items-center gap-2 text-sm font-bold text-slate-800">
+            <span className="min-w-0">{job.role}</span>
+            {job.isNew && <span className="shrink-0 rounded bg-cyan-500 px-1.5 py-0.5 text-[9px] font-bold leading-none tracking-wide text-white">NEW</span>}
+          </h2>
           <SkillChips skills={job.skills} />
         </div>
         <div className="text-right">

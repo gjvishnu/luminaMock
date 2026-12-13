@@ -1,8 +1,10 @@
 import type { ProfileData } from "../shared/types";
 import { DetailCard } from "../shared/DetailCard";
 import { BriefcaseBusiness, CheckCircle2 } from "lucide-react";
+import { AddSectionButton } from "./AddSectionButton";
 
-export function InternshipsCard({ profile }: { profile: ProfileData }) {
+/** `onAdd` shows an "Add Internship" button (the student's own profile only). */
+export function InternshipsCard({ profile, onAdd }: { profile: ProfileData; onAdd?: () => void }) {
   return (
     <DetailCard>
       <div className="flex items-start justify-between gap-3">
@@ -15,11 +17,15 @@ export function InternshipsCard({ profile }: { profile: ProfileData }) {
             <p className="mt-1 text-[10px] text-slate-500">Your practical industry experience.</p>
           </div>
         </div>
-        <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-600">
-          {profile.internships.length} completed
-        </span>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-600">
+            {profile.internships.length} completed
+          </span>
+          {onAdd && <AddSectionButton label="Add Internship" onClick={onAdd} />}
+        </div>
       </div>
       <div className="mt-4 space-y-3">
+        {profile.internships.length === 0 && <p className="text-[11px] text-slate-500">No internships added yet.</p>}
         {profile.internships.map((internship) => (
           <article key={internship.id} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
             <div className="flex items-start justify-between gap-2">

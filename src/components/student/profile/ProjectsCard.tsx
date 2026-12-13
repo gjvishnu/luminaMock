@@ -1,8 +1,10 @@
 import type { ProfileData } from "../shared/types";
 import { DetailCard } from "../shared/DetailCard";
 import { ChevronRight, FileText } from "lucide-react";
+import { AddSectionButton } from "./AddSectionButton";
 
-export function ProjectsCard({ profile }: { profile: ProfileData }) {
+/** `onAdd` shows an "Add Project" button (the student's own profile only). */
+export function ProjectsCard({ profile, onAdd }: { profile: ProfileData; onAdd?: () => void }) {
   return (
     <DetailCard className="h-full">
       <div className="flex items-start justify-between gap-3">
@@ -15,11 +17,15 @@ export function ProjectsCard({ profile }: { profile: ProfileData }) {
             <p className="mt-1 text-[10px] text-slate-500">Work that demonstrates your technical experience.</p>
           </div>
         </div>
-        <span className="rounded-md bg-cyan-50 px-2 py-1 text-[10px] font-bold text-cyan-600">
-          {profile.projects.length} projects
-        </span>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="rounded-md bg-cyan-50 px-2 py-1 text-[10px] font-bold text-cyan-600">
+            {profile.projects.length} projects
+          </span>
+          {onAdd && <AddSectionButton label="Add Project" onClick={onAdd} />}
+        </div>
       </div>
       <div className="mt-4 space-y-3">
+        {profile.projects.length === 0 && <p className="text-[11px] text-slate-500">No projects added yet.</p>}
         {profile.projects.map((project) => (
           <article key={project.id} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3">
             <div className="flex flex-wrap items-start justify-between gap-2">

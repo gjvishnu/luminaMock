@@ -66,11 +66,30 @@ function validate(row: Row) {
   return errors;
 }
 
-export function InternshipsEditor({ initialInternships, studentId }: { initialInternships: InternshipRecord[]; studentId: string | null }) {
+const blankRow = (): Row => ({
+  key: `new-${Date.now()}-${Math.random()}`,
+  title: "",
+  companyName: "",
+  startDate: "",
+  endDate: "",
+  description: "",
+  isVerified: false,
+});
+
+/** `startWithNewRow` opens the editor with an empty internship to fill in, as if "Add Internship" was clicked. */
+export function InternshipsEditor({
+  initialInternships,
+  studentId,
+  startWithNewRow = false,
+}: {
+  initialInternships: InternshipRecord[];
+  studentId: string | null;
+  startWithNewRow?: boolean;
+}) {
   const [createInternship] = useCreateInternshipMutation();
   const [updateInternship] = useUpdateInternshipMutation();
   const [deleteInternship] = useDeleteInternshipMutation();
-  const [rows, setRows] = useState(() => initialInternships.map(toRow));
+  const [rows, setRows] = useState(() => [...(startWithNewRow ? [blankRow()] : []), ...initialInternships.map(toRow)]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, Record<string, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
@@ -95,8 +114,7 @@ export function InternshipsEditor({ initialInternships, studentId }: { initialIn
   };
 
   const handleAdd = () => {
-    const key = `new-${Date.now()}-${Math.random()}`;
-    setRows((current) => [{ key, title: "", companyName: "", startDate: "", endDate: "", description: "", isVerified: false }, ...current]);
+    setRows((current) => [blankRow(), ...current]);
   };
 
   const handleDelete = (row: Row) => {
