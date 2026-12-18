@@ -225,13 +225,14 @@ export function ApplicationsList({
           return (
             <section
               key={summary.label}
-              className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4"
+              className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
             >
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${summary.tone}`}>
-                <Icon size={22} />
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${summary.tone}`}>
+                <Icon size={16} />
               </span>
+              {/* The heading wraps rather than being cut off on narrow cards. */}
               <div className="min-w-0">
-                <p className="truncate text-[10px] font-medium text-slate-500 sm:text-xs">{summary.label}</p>
+                <p className="text-[10px] font-medium leading-tight text-slate-500 sm:text-xs">{summary.label}</p>
                 <p className="mt-1 text-2xl font-bold leading-none text-slate-800">{summary.value}</p>
               </div>
             </section>

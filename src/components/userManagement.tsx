@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 import { toast } from "material-react-toastify";
 import {
   BriefcaseBusiness,
@@ -30,7 +32,6 @@ import {
   useCreateUserMutation,
   useDeactivateUserMutation,
   useGetUsersQuery,
-  useLazyGetUsersQuery,
 } from "../redux/api";
 import { useUserRole } from "../context/useUserRole";
 
@@ -204,7 +205,6 @@ export function UserManagement() {
     ...(isStudentTab && batchFilter ? { batch: Number(batchFilter) } : {}),
   };
   const usersQuery = useGetUsersQuery({ ...params, page: currentPage, pageSize: PAGE_SIZE }, { skip: role !== "admin" });
-  const [fetchUsers] = useLazyGetUsersQuery();
   const [createUser, { isLoading: isCreatingUser }] = useCreateUserMutation();
   const [deactivateUser, { isLoading: isDeletingUser }] = useDeactivateUserMutation();
 
@@ -218,6 +218,8 @@ export function UserManagement() {
   const [exporting, setExporting] = useState(false);
 
   const data = usersQuery.data;
+  // Each role tab exports its own file, so each starts with nothing ticked.
+  const selection = useRowSelection(data?.data ?? [], (user) => user.userUuid, activeTab);
   const summary = data?.summary;
   const pagination = data?.pagination;
   const totalPages = Math.max(1, pagination?.totalPages ?? 1);
@@ -264,6 +266,7 @@ export function UserManagement() {
 
     try {
       await deactivateUser(user.userUuid).unwrap();
+      selection.remove((selected) => selected.userUuid === user.userUuid);
       setUserToDelete(null);
       toast.success(`${user.email} deleted successfully.`);
     } catch (error) {
@@ -271,18 +274,12 @@ export function UserManagement() {
     }
   };
 
-  // Export: every user matching the current tab, search and filters (all pages).
+  // Export: only the ticked users of this tab (from any page).
   const handleExport = async () => {
     setExporting(true);
     try {
-      const users: ManagedUser[] = [];
-      for (let next = 1, pages = 1; next <= pages; next += 1) {
-        const result = await fetchUsers({ ...params, page: next, pageSize: 100 }).unwrap();
-        users.push(...result.data);
-        pages = result.pagination.totalPages;
-      }
       const header = ["Name", "Email", "Role", "Registration No.", "Department", "Batch / Semester", "Status", "Created On"];
-      const rows: ExcelRow[] = users.map((user) => [
+      const rows: ExcelRow[] = selection.selectedRows.map((user) => [
         user.name ?? "",
         user.email,
         user.role,
@@ -389,7 +386,8 @@ export function UserManagement() {
             <button type="button" onClick={resetFilters} disabled={!hasFilters} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
               <RotateCcw size={14} /> Reset
             </button>
-            <button type="button" onClick={() => void handleExport()} disabled={exporting || !pagination || pagination.total === 0} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
+            <SelectionSummary selection={selection} />
+            <button type="button" onClick={() => void handleExport()} disabled={exporting || selection.count === 0} className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
               {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />} Export
             </button>
           </div>
@@ -410,6 +408,7 @@ export function UserManagement() {
               isLoading={usersQuery.isLoading}
               isStudentTab={isStudentTab}
               hasFilters={hasFilters}
+              selection={selection}
               onDelete={setUserToDelete}
             />
           </div>
@@ -515,22 +514,24 @@ function FilterSelect({ label, allLabel, value, options, onChange }: {
   );
 }
 
-function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, onDelete }: {
+function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, selection, onDelete }: {
   users: ManagedUser[];
   rowOffset: number;
   isLoading: boolean;
   isStudentTab: boolean;
   hasFilters: boolean;
+  selection: RowSelection<ManagedUser>;
   onDelete: (user: ManagedUser) => void;
 }) {
-  const columnCount = isStudentTab ? 9 : 6;
+  const columnCount = isStudentTab ? 10 : 7;
 
   return (
     <div className="w-full overflow-x-auto">
       <table className={`w-full ${isStudentTab ? "min-w-[980px]" : "min-w-[680px]"} text-left text-xs text-gray-600`}>
         <thead className="border-b border-gray-200 bg-gray-50 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
           <tr>
-            <th className="p-3 pl-5">#</th>
+            <th className="w-10 p-3 pl-5"><SelectPageCheckbox selection={selection} noun="users" /></th>
+            <th className="p-3">#</th>
             <th className="p-3">Name</th>
             <th className="p-3">Email</th>
             {isStudentTab && <th className="p-3">Registration No.</th>}
@@ -556,7 +557,8 @@ function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, onDe
             </tr>
           ) : users.map((user, index) => (
             <tr key={user.userUuid} className="hover:bg-gray-50/70">
-              <td className="p-3 pl-5 font-medium text-gray-400">{rowOffset + index + 1}</td>
+              <td className="p-3 pl-5"><SelectRowCheckbox selection={selection} row={user} label={user.name ?? user.email} /></td>
+              <td className="p-3 font-medium text-gray-400">{rowOffset + index + 1}</td>
               <td className="p-3">
                 <div className="flex items-center gap-2.5">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-cyan-100 text-[10px] font-bold text-cyan-700">{getInitials(user)}</span>

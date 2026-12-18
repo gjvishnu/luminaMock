@@ -14,17 +14,19 @@ import {
 import { PieChart } from "@mui/x-charts/PieChart";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "material-react-toastify";
 import {
   type RecommendationParams,
   type RecommendationResponse,
   type RecommendationRow,
   useGetRecommendationFiltersQuery,
   useGetRecommendationsQuery,
-  useLazyGetRecommendationsQuery,
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 
 // Every number and label comes from GET /api/recommendations and
 // GET /api/recommendations/filters; only icons, colors and layout live here.
@@ -60,32 +62,23 @@ function toParams(filters: Record<FilterKey, string>): RecommendationParams {
   return params;
 }
 
-// Export: every row matching the filters (all pages) as an Excel file.
-async function downloadRecommendationsExcel(rows: RecommendationRow[], cards: RecommendationResponse["cards"]) {
-  const lines: ExcelRow[] = [
-    ...cards.map((card) => [card.title, card.value]),
-    [],
-    ["Company", "Job Role", "CTC", "Status", "Drive Date", "Drive Time", "Venue", "Eligible", "Average Fit Score", "High", "Medium", "Low", "Department-wise Eligible"],
-    ...rows.map((row) => [
-      row.company.name,
-      row.jobRole,
-      row.ctcPackage,
-      row.statusLabel,
-      row.driveDateLabel,
-      row.driveTime,
-      row.venue,
-      row.eligible,
-      row.averageFitScore,
-      ...row.match.map((band) => band.count),
-      row.departments.map((entry) => `${entry.department.name}: ${entry.eligible}`).join("; "),
-    ]),
-  ];
-  // Bold: the table header, after the summary cards and a blank line.
-  await downloadExcel("best_fit_recommendations", lines, {
-    sheetName: "Best Fit Recommendations",
-    boldRows: [cards.length + 1],
-    freezeRows: 0,
-  });
+// Export: only the ticked job roles, as an Excel file.
+async function downloadRecommendationsExcel(rows: RecommendationRow[]) {
+  const header = ["Company", "Job Role", "CTC", "Status", "Drive Date", "Drive Time", "Venue", "Eligible", "Average Fit Score", "High", "Medium", "Low", "Department-wise Eligible"];
+  const lines: ExcelRow[] = rows.map((row) => [
+    row.company.name,
+    row.jobRole,
+    row.ctcPackage,
+    row.statusLabel,
+    row.driveDateLabel,
+    row.driveTime,
+    row.venue,
+    row.eligible,
+    row.averageFitScore,
+    ...row.match.map((band) => band.count),
+    row.departments.map((entry) => `${entry.department.name}: ${entry.eligible}`).join("; "),
+  ]);
+  await downloadExcel("best_fit_recommendations", [header, ...lines], { sheetName: "Best Fit Recommendations" });
 }
 
 export const JDRecommendation = () => {
@@ -98,7 +91,8 @@ export const JDRecommendation = () => {
   const { data: options } = useGetRecommendationFiltersQuery();
   const params = toParams(filters);
   const { data, isLoading, isFetching, error, refetch } = useGetRecommendationsQuery({ ...params, page, pageSize });
-  const [fetchPage] = useLazyGetRecommendationsQuery();
+  // The filters change each row's numbers, so a new filter starts with nothing ticked.
+  const selection = useRowSelection(data?.data ?? [], (row) => row.roleId, JSON.stringify(params));
 
   const updateFilter = (key: FilterKey, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -113,15 +107,9 @@ export const JDRecommendation = () => {
   const exportToExcel = async () => {
     setExporting(true);
     try {
-      const rows: RecommendationRow[] = [];
-      let cards: RecommendationResponse["cards"] = [];
-      for (let next = 1, totalPages = 1; next <= totalPages; next += 1) {
-        const result = await fetchPage({ ...params, page: next, pageSize: 100 }).unwrap();
-        rows.push(...result.data);
-        cards = result.cards;
-        totalPages = result.pagination.totalPages;
-      }
-      await downloadRecommendationsExcel(rows, cards);
+      await downloadRecommendationsExcel(selection.selectedRows);
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export recommendations. Please try again."));
     } finally {
       setExporting(false);
     }
@@ -137,7 +125,7 @@ export const JDRecommendation = () => {
           <button
             type="button"
             onClick={() => void exportToExcel()}
-            disabled={exporting || !data || data.pagination.total === 0}
+            disabled={exporting || selection.count === 0}
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />} Export
@@ -145,6 +133,7 @@ export const JDRecommendation = () => {
           <button type="button" onClick={resetFilters} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600">
             <RotateCcw size={14} /> Reset Filters
           </button>
+          <SelectionSummary selection={selection} />
         </div>
       </div>
 
@@ -188,6 +177,7 @@ export const JDRecommendation = () => {
 
           <RecommendationTable
             response={data}
+            selection={selection}
             pageSize={pageSize}
             onPageChange={setPage}
             onPageSizeChange={(size) => {
@@ -234,12 +224,14 @@ function RecommendationFilter({
 
 function RecommendationTable({
   response,
+  selection,
   pageSize,
   onPageChange,
   onPageSizeChange,
   onViewDetail,
 }: {
   response: RecommendationResponse;
+  selection: RowSelection<RecommendationRow>;
   pageSize: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
@@ -257,6 +249,7 @@ function RecommendationTable({
         <table className="w-full min-w-[900px] border-collapse text-left text-[10px] sm:text-xs">
           <thead>
             <tr className="bg-slate-50 text-slate-700">
+              <th className="w-10 border-b border-slate-200 px-3 py-3"><SelectPageCheckbox selection={selection} noun="job roles" /></th>
               <th className="w-[175px] border-b border-slate-200 px-3 py-3 font-semibold">Drive / Job Role</th>
               <th className="w-[165px] border-b border-slate-200 px-3 py-3 font-semibold">Drive Date &amp; Time</th>
               <th className="w-[145px] border-b border-slate-200 px-3 py-3 font-semibold">Eligible Students</th>
@@ -272,11 +265,12 @@ function RecommendationTable({
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-10 text-center text-slate-500">No drives match these filters.</td>
+                <td colSpan={6} className="px-3 py-10 text-center text-slate-500">No drives match these filters.</td>
               </tr>
             )}
             {rows.map((row) => (
               <tr key={row.roleId} className="border-b border-slate-100 align-top last:border-0 hover:bg-slate-50/40">
+                <td className="px-3 py-3"><SelectRowCheckbox selection={selection} row={row} label={`${row.company.name} ${row.jobRole}`} /></td>
                 <td className="px-3 py-3">
                   <p className="font-bold text-slate-800">{row.jobRole}</p>
                   <p className="mt-2 text-[10px] font-medium text-slate-700">{row.company.name}</p>

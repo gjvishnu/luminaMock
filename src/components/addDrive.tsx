@@ -35,6 +35,7 @@ import {
   useCreateDriveMutation,
   useCreateSkillMutation,
   useDeleteDriveRoleMutation,
+  useUploadDriveRoleJdMutation,
   useGetCompaniesQuery,
   useGetDegreesQuery,
   useGetDepartmentsQuery,
@@ -45,14 +46,26 @@ import {
 } from "../redux/api";
 import { type CatalogModalKind, CatalogModal, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker } from "./formFields";
 import { getCatalogRecordId, getCatalogRecordLabel, getChangedFields, mergeCatalog } from "./formHelpers";
+import { PdfPreviewModal, type PdfSource } from "./student/shared/PdfPreviewModal";
+import { formatFileSize } from "./student/shared/pdfFile";
 
 type JdFile = {
   name: string;
   size: string;
+  /** A PDF picked on this screen; it is uploaded when the drive is saved. */
+  file?: File;
+  /** The PDF is stored in Lumina and `url` is its download API (needs the login token). */
+  stored?: boolean;
+  /** Download API of a stored PDF, or a link to a file kept elsewhere. Empty for a picked file. */
   url: string;
 };
 
+// Largest JD PDF the server accepts.
+const MAX_JD_BYTES = 5 * 1024 * 1024;
+
 // Each role section contains Job Role Info + Eligibility + Role Details
+type CtcUnit = "LPA" | "per month";
+
 type RoleSection = {
   id: string;
   // Set for roles that already exist on the server
@@ -62,6 +75,7 @@ type RoleSection = {
   jobLocation: string;
   jobType: string;
   ctc: string;
+  ctcUnit: CtcUnit;
   skills: string[];
   openings: string;
   // Eligibility Criteria
@@ -102,6 +116,7 @@ const defaultRoleSection = (): RoleSection => ({
   jobLocation: "",
   jobType: "",
   ctc: "",
+  ctcUnit: "LPA",
   skills: [],
   openings: "",
   departments: [],
@@ -143,6 +158,45 @@ const decimalOnly = (value: string) => {
   return fraction.length > 0 ? `${whole}.${fraction.join("").slice(0, 2)}` : whole;
 };
 
+// Text fields: place names take letters only; names and venues may also hold numbers ("Block 3").
+const lettersOnly = (value: string) => value.replace(/[^\p{L}\s.,'&()/-]/gu, "");
+const lettersAndNumbers = (value: string) => value.replace(/[^\p{L}\p{N}\s.,'&()/#+-]/gu, "");
+const hasLetter = (value: string) => /\p{L}/u.test(value);
+
+// About Company and the typed JD hold at most this many words; the server checks the same.
+const WORD_LIMIT = 200;
+const countWords = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+// The box stops taking text at WORD_LIMIT words: once the last word is finished (a space
+// after it), nothing more can be typed, only deleted or replaced. A paste that runs over
+// keeps its first WORD_LIMIT words and ends the last one, so no letters can be added to it.
+const limitWords = (text: string, previous: string) => {
+  const words = [...text.matchAll(/\S+/g)];
+  const full = countWords(previous) >= WORD_LIMIT;
+  if (words.length > WORD_LIMIT) {
+    if (full) return previous;
+    const last = words[WORD_LIMIT - 1];
+    return `${text.slice(0, (last.index ?? 0) + last[0].length)} `;
+  }
+  if (full && /\s$/.test(previous) && text.length > previous.length) return previous;
+  return text;
+};
+
+const isWebsite = (value: string) => {
+  try {
+    const url = new URL(/^[a-z]+:\/\//i.test(value) ? value : `https://${value}`);
+    return (url.protocol === "https:" || url.protocol === "http:") && /^[^.]+(\.[^.]+)+$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+};
+
+// Saved CTCs read like "6.5 LPA" or "25000 per month": the form edits the amount and the unit apart.
+function splitCtc(value: string): { ctc: string; ctcUnit: CtcUnit } {
+  const match = value.replace(/,/g, "").trim().match(/^(\d+(?:\.\d+)?)\s*(lpa|(?:per|\/)\s*month)?$/i);
+  if (!match) return { ctc: value, ctcUnit: "LPA" };
+  return { ctc: match[1], ctcUnit: /month/i.test(match[2] ?? "") ? "per month" : "LPA" };
+}
+
 const toText = (value?: string | number | null) => (value === null || value === undefined ? "" : String(value));
 
 function toRoleSection(role: DriveDetailRole): RoleSection {
@@ -152,7 +206,7 @@ function toRoleSection(role: DriveDetailRole): RoleSection {
     jobRole: toText(role.jobRole),
     jobLocation: toText(role.jobLocation),
     jobType: toText(role.jobType),
-    ctc: toText(role.ctcPackage),
+    ...splitCtc(toText(role.ctcPackage)),
     skills: (role.skills ?? []).map(getCatalogRecordId),
     openings: toText(role.numberOfOpenings),
     departments: (role.departments ?? []).map(getCatalogRecordId),
@@ -162,9 +216,11 @@ function toRoleSection(role: DriveDetailRole): RoleSection {
     degrees: role.degrees ?? [],
     otherCriteria: (role.otherCriteria ?? []).join(", "),
     jobDescription: toText(role.jobDescription),
-    jdFile: role.jdPdfUrl
-      ? { name: role.jdPdfUrl.split("/").pop() || "Job description", size: "Uploaded", url: role.jdPdfUrl }
-      : null,
+    jdFile: role.jdFile
+      ? { name: role.jdFile.fileName, size: formatFileSize(role.jdFile.fileSize), url: role.jdPdfUrl ?? "", stored: true }
+      : role.jdPdfUrl
+        ? { name: role.jdPdfUrl.split("/").pop() || "Job description", size: "Link", url: role.jdPdfUrl }
+        : null,
     selectionProcesses: role.selectionProcesses ?? [],
   };
 }
@@ -174,7 +230,7 @@ function toRolePayload(role: RoleSection): CreateDriveRoleRequest {
     jobRole: role.jobRole.trim(),
     jobLocation: role.jobLocation.trim(),
     jobType: role.jobType as DriveJobType,
-    ctcPackage: role.ctc.trim(),
+    ctcPackage: `${role.ctc.trim()} ${role.ctcUnit}`,
     numberOfOpenings: Number(role.openings),
     departments: role.departments,
     graduationYears: role.batch.split(", ").map(Number),
@@ -182,16 +238,23 @@ function toRolePayload(role: RoleSection): CreateDriveRoleRequest {
     maximumBacklogs: Number(role.maximumBacklogs),
     degrees: role.degrees,
     otherCriteria: role.otherCriteria.trim() ? [role.otherCriteria.trim()] : [],
-    jobDescription: role.jobDescription.trim() || undefined,
-    jdPdfUrl: role.jdFile && !isLocalFile(role.jdFile) ? role.jdFile.url : null,
+    // A role has either a typed JD or a PDF, never both.
+    jobDescription: role.jdFile ? undefined : role.jobDescription.trim() || undefined,
+    // Uploaded and picked PDFs go through the JD upload API; only a link elsewhere is sent here.
+    jdPdfUrl: !role.jdFile ? null : isJdLink(role.jdFile) ? role.jdFile.url : undefined,
     selectionProcesses: role.selectionProcesses as SelectionProcess[],
     skillIds: role.skills,
   };
 }
 
-// PDF upload is not implemented on the server, so a locally picked file has no URL to send.
-function isLocalFile(file: JdFile) {
-  return file.url.startsWith("blob:");
+// A JD kept elsewhere (a link), rather than a PDF stored in Lumina or picked on this screen.
+function isJdLink(file: JdFile) {
+  return !file.file && !file.stored;
+}
+
+// The JD as it is once its picked PDF has been uploaded.
+function storedJdFile(file: JdFile, driveId: string, roleId: string): JdFile {
+  return { name: file.name, size: file.size, url: `/api/drives/${driveId}/roles/${roleId}/jd`, stored: true };
 }
 
 function getCompanyId(company: CompanyRecord) {
@@ -256,6 +319,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const [addDriveRole] = useAddDriveRoleMutation();
   const [updateDriveRole] = useUpdateDriveRoleMutation();
   const [deleteDriveRole] = useDeleteDriveRoleMutation();
+  const [uploadDriveRoleJd] = useUploadDriveRoleJdMutation();
   const [createSkill, { isLoading: isCreatingSkill }] = useCreateSkillMutation();
   const [createDegree, { isLoading: isCreatingDegree }] = useCreateDegreeMutation();
   // Only active companies, degrees, departments and skills can be picked on this screen.
@@ -303,15 +367,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   });
   const savedRolesRef = useRef(new Map(roleSections.map((role) => [role.id, toRolePayload(role)])));
 
-  // Clean up object URLs on unmount
-  useEffect(() => {
-    return () => {
-      roleSections.forEach((r) => {
-        if (r.jdFile) URL.revokeObjectURL(r.jdFile.url);
-      });
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const focusField = (field: string) => {
     const scroller = pageRef.current?.parentElement;
     const wrapper = pageRef.current?.querySelector(`[data-field="${field}"]`);
@@ -349,7 +404,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const handleDeleteRole = (id: string) => {
     if (roleSections.length <= 1) return;
     const removed = roleSections.find((r) => r.id === id);
-    if (removed?.jdFile) URL.revokeObjectURL(removed.jdFile.url);
     const removedRoleId = removed?.roleId;
     if (removedRoleId) setRemovedRoleIds((prev) => [...prev, removedRoleId]);
     setRoleSections((prev) => prev.filter((r) => r.id !== id));
@@ -403,6 +457,11 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const handleCreateCompany = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setCompanyModalError(null);
+    if (!hasLetter(newCompanyName)) return setCompanyModalError("Company name must contain letters.");
+    if (!hasLetter(newCompanyLocation)) return setCompanyModalError("Location must contain letters.");
+    if (newCompanyWebsite.trim() && !isWebsite(newCompanyWebsite.trim())) {
+      return setCompanyModalError("Enter a valid website, e.g. https://example.com.");
+    }
 
     try {
       const company = await createCompany({
@@ -483,7 +542,10 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     if (!companyId) addError("companyId", "Company is required.");
     if (!driveDate) addError("driveDate", "Drive date is required.");
     if (!driveTime) addError("driveTime", "Drive time is required.");
+    if (companyWebsite.trim() && !isWebsite(companyWebsite.trim())) addError("companyWebsite", "Enter a valid website, e.g. https://example.com.");
+    if (countWords(aboutCompany) > WORD_LIMIT) addError("aboutCompany", `About Company can have at most ${WORD_LIMIT} words.`);
     if (!venue.trim()) addError("venue", "Venue is required.");
+    else if (!hasLetter(venue)) addError("venue", "Venue must contain letters, not only numbers.");
     if (!registrationEndDate) addError("registrationEndDate", "Registration end date is required.");
     if (!driveStatus) addError("driveStatus", "Drive status is required.");
     Object.entries(getDriveDateErrors(driveDate, registrationEndDate, driveStatus)).forEach(([field, message]) => addError(field, message));
@@ -492,10 +554,12 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       const prefix = roleSections.length > 1 ? `Role ${index + 1}: ` : "";
       const field = (name: string) => `role:${role.id}.${name}`;
       if (!role.jobRole.trim()) addError(field("jobRole"), `${prefix}Job role is required.`);
+      else if (!hasLetter(role.jobRole)) addError(field("jobRole"), `${prefix}Job role must contain letters, not only numbers.`);
       if (!role.jobLocation.trim()) addError(field("jobLocation"), `${prefix}Job location is required.`);
+      else if (!hasLetter(role.jobLocation)) addError(field("jobLocation"), `${prefix}Job location must contain letters.`);
       if (!role.jobType) addError(field("jobType"), `${prefix}Job type is required.`);
       if (!role.ctc.trim()) addError(field("ctc"), `${prefix}CTC / package is required.`);
-      else if (!/\d/.test(role.ctc)) addError(field("ctc"), `${prefix}CTC must include an amount, e.g. 6.5 LPA.`);
+      else if (!/^\d+(\.\d{1,2})?$/.test(role.ctc) || Number(role.ctc) <= 0) addError(field("ctc"), `${prefix}Enter the CTC as a number, e.g. 6.5.`);
       if (!/^\d+$/.test(role.openings) || Number(role.openings) < 1 || Number(role.openings) > 100000) {
         addError(field("openings"), `${prefix}Enter the number of openings as a whole number from 1 to 100000.`);
       }
@@ -510,8 +574,11 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       if (role.degrees.length === 0) addError(field("degrees"), `${prefix}Select at least one degree.`);
       if (role.selectionProcesses.length === 0) addError(field("selectionProcesses"), `${prefix}Select at least one selection process.`);
       if (role.skills.length === 0) addError(field("skills"), `${prefix}Select at least one skill.`);
+      if (role.otherCriteria.trim() && !hasLetter(role.otherCriteria)) addError(field("otherCriteria"), `${prefix}Other criteria must contain letters.`);
+      if (role.jdFile && role.jobDescription.trim() && !role.roleId) addError(field("jobDescription"), `${prefix}Use either the typed job description or the PDF, not both.`);
+      if (!role.jdFile && countWords(role.jobDescription) > WORD_LIMIT) addError(field("jobDescription"), `${prefix}Job description can have at most ${WORD_LIMIT} words.`);
       // PATCH /api/drives/:id/roles/:roleId rejects a blank jobDescription.
-      if (role.roleId && !role.jobDescription.trim() && savedRolesRef.current.get(role.id)?.jobDescription) {
+      if (role.roleId && !role.jdFile && !role.jobDescription.trim() && savedRolesRef.current.get(role.id)?.jobDescription) {
         addError(field("jobDescription"), `${prefix}Job description cannot be removed once saved.`);
       }
     });
@@ -537,18 +604,30 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     for (const role of roleSections) {
       const payload = toRolePayload(role);
       const savedRole = savedRolesRef.current.get(role.id);
+      let roleId = role.roleId;
 
-      if (role.roleId && savedRole) {
-        const changes = getChangedFields(payload, savedRole);
-        if (role.jdFile && isLocalFile(role.jdFile)) delete changes.jdPdfUrl;
+      if (roleId && savedRole) {
+        // Fields left out of the payload (undefined) are not sent, so they are not changes.
+        const changes = Object.fromEntries(
+          Object.entries(getChangedFields(payload, savedRole)).filter(([, value]) => value !== undefined),
+        );
         if (Object.keys(changes).length > 0) {
-          await updateDriveRole({ driveId, roleId: role.roleId, body: changes }).unwrap();
+          await updateDriveRole({ driveId, roleId, body: changes }).unwrap();
           savedRolesRef.current.set(role.id, payload);
         }
       } else {
         const created = await addDriveRole({ driveId, body: payload }).unwrap();
-        updateRole(role.id, { roleId: String(created.id) });
+        roleId = String(created.id);
+        updateRole(role.id, { roleId });
         savedRolesRef.current.set(role.id, payload);
+      }
+
+      // A picked PDF is uploaded once the role exists; it replaces any earlier JD.
+      if (role.jdFile?.file) {
+        await uploadDriveRoleJd({ driveId, roleId, file: role.jdFile.file }).unwrap();
+        const jdFile = storedJdFile(role.jdFile, driveId, roleId);
+        updateRole(role.id, { jdFile });
+        savedRolesRef.current.set(role.id, toRolePayload({ ...role, jdFile }));
       }
     }
 
@@ -571,6 +650,23 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
     savedCompanyRef.current = details;
   };
 
+  // After a new drive is saved: uploads each role's picked JD PDF. The server returns the
+  // roles in the order they were sent. Returns the job roles whose PDF did not upload.
+  const uploadNewDriveJds = async (driveId: string, createdRoles: { id?: string | number }[]) => {
+    const failed: string[] = [];
+    for (const [index, role] of roleSections.entries()) {
+      const roleId = createdRoles[index]?.id;
+      if (!role.jdFile?.file) continue;
+      try {
+        if (!driveId || roleId === undefined) throw new Error("Role not found");
+        await uploadDriveRoleJd({ driveId, roleId: String(roleId), file: role.jdFile.file }).unwrap();
+      } catch {
+        failed.push(role.jobRole.trim() || `Role ${index + 1}`);
+      }
+    }
+    return failed;
+  };
+
   const handleSaveDrive = async () => {
     setIsSaving(true);
 
@@ -580,8 +676,13 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
         await updateExistingDrive(String(drive.id));
         toast.success("Campus Drive updated successfully!");
       } else {
-        await createDrive({ ...driveFields, roles: roleSections.map(toRolePayload) }).unwrap();
-        toast.success("Campus Drive saved successfully!");
+        const created = await createDrive({ ...driveFields, roles: roleSections.map(toRolePayload) }).unwrap();
+        const failedUploads = await uploadNewDriveJds(String(created.id ?? created.driveId ?? ""), created.roles ?? []);
+        if (failedUploads.length > 0) {
+          toast.warn(`Campus Drive saved, but the JD PDF for ${failedUploads.join(", ")} could not be uploaded. Edit the drive to add it again.`);
+        } else {
+          toast.success("Campus Drive saved successfully!");
+        }
       }
       navigate("/campusdrive");
     } catch (error) {
@@ -732,7 +833,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                   <PreviewField label="Job Type" value={role.jobType} onEdit={() => handleEditField(`role:${role.id}.jobType`)} />
                 </div>
                 <div>
-                  <PreviewField label="CTC / Package" value={role.ctc} onEdit={() => handleEditField(`role:${role.id}.ctc`)} />
+                  <PreviewField label="CTC / Package" value={role.ctc ? `${role.ctc} ${role.ctcUnit}` : ""} onEdit={() => handleEditField(`role:${role.id}.ctc`)} />
                 </div>
                 <div>
                   <PreviewField label="Number of Openings" value={role.openings} onEdit={() => handleEditField(`role:${role.id}.openings`)} />
@@ -834,18 +935,20 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                 />
               </div>
               <div className="lg:col-span-4" data-field="companyWebsite">
-                <InputField label="Company Website" placeholder="https://" value={companyWebsite} onChange={setCompanyWebsite} />
+                <InputField label="Company Website" placeholder="https://" value={companyWebsite} onChange={(value) => { setCompanyWebsite(value.replace(/\s/g, "")); clearFieldError("companyWebsite"); }} error={fieldErrors.companyWebsite} />
               </div>
               <div className="lg:col-span-4 lg:row-span-2" data-field="aboutCompany">
                 <label className="block">
                   <FieldLabel label="About Company" />
                   <textarea
                     value={aboutCompany}
-                    onChange={(e) => setAboutCompany(e.target.value)}
+                    onChange={(e) => { setAboutCompany(limitWords(e.target.value, aboutCompany)); clearFieldError("aboutCompany"); }}
                     placeholder="Brief about the company"
-                    className="h-[108px] w-full resize-none rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
+                    className="h-[92px] w-full resize-none rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
                   />
                 </label>
+                <WordCount text={aboutCompany} />
+                <FieldError message={fieldErrors.aboutCompany} />
               </div>
 
               {/* Row 2: Drive Date | Drive Time */}
@@ -858,7 +961,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
 
               {/* Row 3: Venue | Registration End Date | Drive Status */}
               <div className="lg:col-span-4" data-field="venue">
-                <InputField label="Venue" required placeholder="Enter venue" value={venue} onChange={(value) => { setVenue(value); clearFieldError("venue"); }} error={fieldErrors.venue} />
+                <InputField label="Venue" required placeholder="Enter venue" value={venue} maxLength={255} onChange={(value) => { setVenue(lettersAndNumbers(value)); clearFieldError("venue"); }} error={fieldErrors.venue} />
               </div>
               <div className="lg:col-span-4" data-field="registrationEndDate">
                 <DateField label="Registration End Date" required placeholder="Select date" max={driveDate || undefined} value={registrationEndDate} onChange={(value) => updateDriveDates({ registrationEndDate: value })} error={fieldErrors.registrationEndDate} />
@@ -938,9 +1041,9 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
 
             <form onSubmit={handleCreateCompany} className="mt-6 space-y-4">
               {companyModalError && <p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-xs font-medium text-rose-600">{companyModalError}</p>}
-              <InputField label="Company Name" required uppercase placeholder="Enter company name" value={newCompanyName} onChange={setNewCompanyName} />
-              <InputField label="Company Website" placeholder="https://" value={newCompanyWebsite} onChange={setNewCompanyWebsite} />
-              <InputField label="Location" required uppercase placeholder="Enter company location" value={newCompanyLocation} onChange={setNewCompanyLocation} />
+              <InputField label="Company Name" required uppercase maxLength={150} placeholder="Enter company name" value={newCompanyName} onChange={(value) => setNewCompanyName(lettersAndNumbers(value))} />
+              <InputField label="Company Website" placeholder="https://" value={newCompanyWebsite} onChange={(value) => setNewCompanyWebsite(value.replace(/\s/g, ""))} />
+              <InputField label="Location" required uppercase maxLength={150} placeholder="Enter company location" value={newCompanyLocation} onChange={(value) => setNewCompanyLocation(lettersOnly(value))} />
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setIsCompanyModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
                 <button type="submit" disabled={isCreatingCompany} className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:cursor-not-allowed disabled:opacity-60">
@@ -1049,18 +1152,29 @@ function RoleSectionCard({
   onClearError: (field: string) => void;
 }) {
   const handleJdFileChange = (file: File | undefined) => {
-    const isPdf = file?.type === "application/pdf" || file?.name.toLowerCase().endsWith(".pdf");
-    if (!file || !isPdf) return;
-    const jdFile: JdFile = {
-      name: file.name,
-      size: `${Math.max(file.size / 1024, 1).toFixed(0)} KB`,
-      url: URL.createObjectURL(file),
-    };
-    onUpdate({ jdFile });
+    if (!file) return;
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      toast.error("Upload the job description as a PDF file.");
+      return;
+    }
+    if (file.size === 0) {
+      toast.error("The selected PDF is empty.");
+      return;
+    }
+    if (file.size > MAX_JD_BYTES) {
+      toast.error("The JD PDF must be 5 MB or smaller.");
+      return;
+    }
+    if (role.jobDescription.trim()) {
+      toast.error("Clear the typed job description first: use either the text or a PDF.");
+      return;
+    }
+    onUpdate({ jdFile: { name: file.name, size: formatFileSize(file.size), file, url: "" } });
+    onClearError(errorKey("jobDescription"));
   };
 
   const removeJdFile = () => {
-    if (role.jdFile) URL.revokeObjectURL(role.jdFile.url);
     onUpdate({ jdFile: null });
   };
 
@@ -1110,13 +1224,13 @@ function RoleSectionCard({
           <div data-field={errorKey("jobRole")}>
             <InputField
               label="Job Role" required placeholder="Enter job role"
-              value={role.jobRole} onChange={(v) => updateField({ jobRole: v }, "jobRole")} error={errors[errorKey("jobRole")]}
+              maxLength={150} value={role.jobRole} onChange={(v) => updateField({ jobRole: lettersAndNumbers(v) }, "jobRole")} error={errors[errorKey("jobRole")]}
             />
           </div>
           <div data-field={errorKey("jobLocation")}>
             <InputField
               label="Job Location" required placeholder="Enter job location"
-              value={role.jobLocation} onChange={(v) => updateField({ jobLocation: v }, "jobLocation")} error={errors[errorKey("jobLocation")]}
+              maxLength={150} value={role.jobLocation} onChange={(v) => updateField({ jobLocation: lettersOnly(v) }, "jobLocation")} error={errors[errorKey("jobLocation")]}
             />
           </div>
           <div data-field={errorKey("jobType")}>
@@ -1126,10 +1240,25 @@ function RoleSectionCard({
             />
           </div>
           <div data-field={errorKey("ctc")}>
-            <InputField
-              label="CTC / Package" required placeholder="e.g. 6.5 LPA"
-              value={role.ctc} onChange={(v) => updateField({ ctc: v }, "ctc")} error={errors[errorKey("ctc")]}
-            />
+            <label className="block">
+              <FieldLabel label="CTC / Package" required />
+              <span className="flex h-10 w-full overflow-hidden rounded-lg border border-slate-200 bg-white transition focus-within:border-cyan-500 focus-within:ring-2 focus-within:ring-cyan-100">
+                <input
+                  inputMode="decimal" maxLength={9} placeholder="e.g. 6.5"
+                  value={role.ctc} onChange={(e) => updateField({ ctc: decimalOnly(e.target.value) }, "ctc")}
+                  className="min-w-0 flex-1 bg-transparent px-3 text-xs text-slate-700 outline-none placeholder:text-slate-400"
+                />
+                <select
+                  aria-label="CTC unit" value={role.ctcUnit}
+                  onChange={(e) => onUpdate({ ctcUnit: e.target.value as CtcUnit })}
+                  className="cursor-pointer border-l border-slate-200 bg-slate-50 px-2 text-xs font-medium text-slate-600 outline-none"
+                >
+                  <option value="LPA">LPA</option>
+                  <option value="per month">per month</option>
+                </select>
+              </span>
+            </label>
+            <FieldError message={errors[errorKey("ctc")]} />
           </div>
           <div data-field={errorKey("skills")}>
             <SkillsPicker
@@ -1204,8 +1333,8 @@ function RoleSectionCard({
           </div>
           <div data-field={errorKey("otherCriteria")}>
             <InputField
-              label="Other Criteria" placeholder="Add other criteria"
-              value={role.otherCriteria} onChange={(v) => onUpdate({ otherCriteria: v })}
+              label="Other Criteria" placeholder="Add other criteria" maxLength={255}
+              value={role.otherCriteria} onChange={(v) => updateField({ otherCriteria: v }, "otherCriteria")} error={errors[errorKey("otherCriteria")]}
             />
           </div>
         </div>
@@ -1219,7 +1348,7 @@ function RoleSectionCard({
             <FieldLabel label="Job Description / JD" />
             <JobDescriptionEditor
               value={role.jobDescription}
-              onChange={(v) => updateField({ jobDescription: v }, "jobDescription")}
+              onChange={(v) => updateField({ jobDescription: limitWords(v, role.jobDescription) }, "jobDescription")}
               file={role.jdFile}
               onFileChange={handleJdFileChange}
               onRemoveFile={removeJdFile}
@@ -1485,8 +1614,16 @@ function JobDescriptionEditor({
   onFileChange: (f: File | undefined) => void;
   onRemoveFile: () => void;
 }) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const showPreview = Boolean(file && previewUrl === file.url);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const hasText = value.trim().length > 0;
+  const source: PdfSource | null = !file
+    ? null
+    : file.file
+      ? { type: "local", file: file.file }
+      : file.stored
+        ? { type: "stored", url: file.url }
+        : { type: "link", url: file.url };
+  const status = !file ? "" : file.file ? "Uploads when you save" : file.stored ? "Uploaded" : "Link";
 
   return (
     <div>
@@ -1495,18 +1632,22 @@ function JobDescriptionEditor({
           <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2.5">
             <FileText size={16} className="shrink-0 text-rose-500" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-slate-800">{file.name}</p>
-              <p className="text-[10px] text-slate-500">{file.size} · PDF</p>
+              <p className="truncate text-xs font-semibold text-slate-800" title={file.name}>{file.name}</p>
+              <p className="text-[10px] text-slate-500">PDF · {file.size}{status && status !== file.size ? ` · ${status}` : ""}</p>
             </div>
             <button type="button"
-              onClick={() => setPreviewUrl(showPreview ? null : file.url)}
-              className={`rounded p-1 transition ${showPreview ? "bg-cyan-50 text-cyan-500" : "text-slate-400 hover:bg-cyan-50 hover:text-cyan-500"}`}
+              onClick={() => setIsPreviewOpen(true)}
+              aria-label={`View ${file.name}`}
+              title="View PDF"
+              className="cursor-pointer rounded p-1 text-slate-400 transition hover:bg-cyan-50 hover:text-cyan-500"
             ><Eye size={15} /></button>
             <button type="button" onClick={onRemoveFile}
-              className="rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
+              aria-label={`Remove ${file.name}`}
+              title="Remove PDF"
+              className="cursor-pointer rounded p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-500"
             ><X size={15} /></button>
           </div>
-          <p className="px-3 py-2 text-xs text-slate-500">Using uploaded PDF. Remove to enter JD as text.</p>
+          <p className="px-3 py-2 text-xs text-slate-500">Using the PDF, so the text box is hidden. Remove the PDF to type the JD instead.</p>
         </div>
       ) : (
         <>
@@ -1516,38 +1657,41 @@ function JobDescriptionEditor({
             placeholder="Enter job description, responsibilities, skills required, etc."
             className="h-[92px] w-full resize-none rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
           />
+          <WordCount text={value} />
           <div className="mt-2.5 flex flex-wrap items-center gap-3">
-            <label className="relative inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500 bg-white px-3.5 py-1.5 text-xs font-semibold text-cyan-500 shadow-sm transition hover:bg-cyan-50">
+            <label
+              aria-disabled={hasText}
+              className={`relative inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold shadow-sm transition ${
+                hasText ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400" : "cursor-pointer border-cyan-500 bg-white text-cyan-500 hover:bg-cyan-50"
+              }`}
+            >
               <Upload size={14} />
               Upload JD PDF
-              <input type="file" accept="application/pdf,.pdf" className="sr-only"
+              <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={hasText}
                 onChange={(e) => { onFileChange(e.target.files?.[0]); e.currentTarget.value = ""; }}
               />
             </label>
-            <span className="text-xs text-slate-500">Choose either typed text or one PDF upload.</span>
+            <span className="text-xs text-slate-500">
+              {hasText ? "Clear the text above to upload a PDF instead." : "Choose either typed text or one PDF (up to 5 MB)."}
+            </span>
           </div>
         </>
       )}
 
-      {showPreview && file && (
-        <div role="dialog" aria-modal="true"
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-4"
-          onClick={() => setPreviewUrl(null)}
-        >
-          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
-              <FileText size={16} className="shrink-0 text-rose-500" />
-              <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">{file.name}</p>
-              <button type="button" onClick={() => setPreviewUrl(null)}
-                className="rounded p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-              ><X size={18} /></button>
-            </div>
-            <iframe src={file.url} title={`Preview of ${file.name}`} className="min-h-[65vh] w-full bg-slate-100" />
-          </div>
-        </div>
+      {isPreviewOpen && file && source && (
+        <PdfPreviewModal source={source} fileName={file.name} noun="job description" onClose={() => setIsPreviewOpen(false)} />
       )}
     </div>
+  );
+}
+
+/* Words used out of WORD_LIMIT, under a text area. */
+function WordCount({ text }: { text: string }) {
+  const words = countWords(text);
+  const full = words >= WORD_LIMIT;
+  return (
+    <p className={`mt-1 text-right text-[10px] font-medium ${full ? "text-amber-600" : "text-slate-400"}`} aria-live="polite">
+      {full ? `Word limit reached: ${words} / ${WORD_LIMIT} words` : `${words} / ${WORD_LIMIT} words`}
+    </p>
   );
 }

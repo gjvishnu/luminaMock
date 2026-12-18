@@ -11,7 +11,7 @@ export function BasicDetailsCard({ profile }: { profile: ProfileData }) {
         <InfoItem icon={FileText} label="Registration Number" value={profile.registrationNumber} />
         <InfoItem icon={Building2} label="Department" value={profile.department} />
         <InfoItem icon={GraduationCap} label="Program" value={profile.program} />
-        <InfoItem icon={CalendarDays} label="Batch / Semester" value={[profile.batch, profile.semester].filter(Boolean).join(" · ")} />
+        <InfoItem icon={CalendarDays} label="Batch (Graduation Year)" value={profile.batch} />
         <InfoItem icon={Award} label="CGPA" value={profile.cgpa && `${profile.cgpa} / 10`} />
         <InfoItem icon={ClipboardList} label="Backlogs" value={profile.backlogs} />
         <InfoItem icon={Mail} label="Email" value={profile.email} />

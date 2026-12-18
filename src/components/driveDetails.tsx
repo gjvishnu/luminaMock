@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ClipboardCheck,
   Download,
-  ExternalLink,
   FileText,
   Home,
   ListChecks,
@@ -31,6 +30,7 @@ import {
   useGetDriveStudentsQuery,
 } from "../redux/api";
 import { getCatalogRecordId } from "./formHelpers";
+import { JdDocumentButton } from "./student/shared/JdDocumentButton";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
@@ -523,16 +523,7 @@ function DriveInfoGrid({ overview }: { overview: DriveOverview }) {
                 ) : (
                   !role?.jdPdfUrl && <p className="text-slate-400">No job description or JD document added for this role.</p>
                 )}
-                {role?.jdPdfUrl && (
-                  <a
-                    href={role.jdPdfUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 transition hover:border-cyan-300 hover:text-cyan-600"
-                  >
-                    <ExternalLink size={13} /> View JD document
-                  </a>
-                )}
+                <JdDocumentButton jdPdfUrl={role?.jdPdfUrl} jdFile={role?.jdFile} className="mt-2" />
               </>
             )}
           </InfoCard>

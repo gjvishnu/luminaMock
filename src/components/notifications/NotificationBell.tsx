@@ -9,7 +9,8 @@ import {
 import { BELL_QUERY, notificationLink, timeAgo } from "./notificationHelpers";
 import { NotificationIcon } from "./notificationUi";
 
-// The student's bell: unread badge and dropdown, in two sections.
+// The student's bell: unread badge and dropdown, in three sections.
+// - Announcements: read when the student opens the Announcements screen, or with "Mark all as read".
 // - New jobs for you: read when the student opens the Jobs screen or the job.
 // - Application updates: read when clicked, or with "Mark all as read".
 
@@ -21,6 +22,7 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
 
   const unread = data?.unread.total ?? 0;
   const jobs = data?.data.filter((notification) => notification.type === "NEW_JOB") ?? [];
+  const announcements = data?.data.filter((notification) => notification.type === "ANNOUNCEMENT") ?? [];
   const updates = data?.data.filter((notification) => notification.type === "APPLICATION_STATUS") ?? [];
 
   const openNotification = (notification: StudentNotification) => {
@@ -78,10 +80,20 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
                   <BellOff size={18} />
                 </span>
                 <p className="mt-2 text-xs font-semibold text-gray-700">No notifications yet</p>
-                <p className="mt-1 text-[11px] text-gray-500">New jobs that match your profile and updates on your applications will show up here.</p>
+                <p className="mt-1 text-[11px] text-gray-500">Announcements, new jobs that match your profile and updates on your applications will show up here.</p>
               </div>
             ) : (
               <>
+                {announcements.length > 0 && (
+                  <Section
+                    title="Announcements"
+                    action={<MarkAllRead disabled={markingAll || data.unread.announcements === 0} onClick={() => void markAllRead("ANNOUNCEMENT")} />}
+                  >
+                    {announcements.map((notification) => (
+                      <Item key={notification.id} notification={notification} onOpen={() => openNotification(notification)} />
+                    ))}
+                  </Section>
+                )}
                 {jobs.length > 0 && (
                   <Section title="New jobs for you" hint={data.unread.newJobs > 0 ? "Opening Jobs clears these" : undefined}>
                     {jobs.map((notification) => (
@@ -92,16 +104,7 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
                 {updates.length > 0 && (
                   <Section
                     title="Application updates"
-                    action={
-                      <button
-                        type="button"
-                        onClick={() => void markAllRead()}
-                        disabled={markingAll || data.unread.updates === 0}
-                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-600 transition hover:text-cyan-800 disabled:cursor-not-allowed disabled:text-gray-300"
-                      >
-                        <CheckCheck size={12} /> Mark all as read
-                      </button>
-                    }
+                    action={<MarkAllRead disabled={markingAll || data.unread.updates === 0} onClick={() => void markAllRead("APPLICATION_STATUS")} />}
                   >
                     {updates.map((notification) => (
                       <Item key={notification.id} notification={notification} onOpen={() => openNotification(notification)} />
@@ -114,6 +117,19 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
         </div>
       )}
     </div>
+  );
+}
+
+function MarkAllRead({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-600 transition hover:text-cyan-800 disabled:cursor-not-allowed disabled:text-gray-300"
+    >
+      <CheckCheck size={12} /> Mark all as read
+    </button>
   );
 }
 
@@ -146,7 +162,7 @@ function Item({ notification, onOpen }: { notification: StudentNotification; onO
             <span className={`text-xs leading-4 ${notification.read ? "font-medium text-slate-700" : "font-semibold text-slate-900"}`}>{notification.title}</span>
             {!notification.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-cyan-500" aria-label="Unread" />}
           </span>
-          <span className="mt-0.5 line-clamp-2 block text-[11px] leading-4 text-slate-500">{notification.message}</span>
+          <span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-slate-500">{notification.message}</span>
           <span className="mt-1 block text-[10px] text-slate-400">{timeAgo(notification.createdAt)}</span>
         </span>
       </button>

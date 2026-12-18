@@ -225,3 +225,12 @@ body {
   margin: 0;
   padding: 0;
 }
+
+/* Screens wrapped in <HandCursorScreen> (student screens, /students, /campusdrive): hand cursor
+   on every enabled button, link and clickable control. Tailwind v4's preflight leaves buttons on the default
+   arrow. Kept in the base layer so a cursor-* utility on an element still wins. */
+@layer base {
+  .hand-cursor-screen :is(button, a[href], [role="button"], [role="tab"], select, summary, label:has(input[type="file"]), input[type="checkbox"], input[type="radio"], input[type="file"]):not(:disabled, [aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}

@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "../../../redux/api";
-import { store } from "../../../redux/store";
+import { loadStoredPdf } from "./pdfFile";
 
 export const MAX_RESUME_BYTES = 2 * 1024 * 1024;
 
@@ -26,6 +26,20 @@ export function checkResumeFile(file: File) {
 }
 
 /**
+ * Fetches a stored resume with the login token and returns an in-memory URL for it
+ * (for opening or downloading). Call URL.revokeObjectURL on it when done.
+ * Throws an Error with a message to show when the resume cannot be loaded.
+ */
+export async function loadResumeFile(resume: ResumeLink) {
+  return URL.createObjectURL(await loadResumeBlob(resume));
+}
+
+/** Fetches a stored resume with the login token, as a PDF file in memory. */
+export function loadResumeBlob(resume: ResumeLink) {
+  return loadStoredPdf(resume.url ?? "", "resume");
+}
+
+/**
  * Opens a resume in a new tab, or downloads it. A stored resume needs the login token, so it
  * is fetched and opened from memory; a link to a file stored elsewhere opens directly.
  * Throws an Error with a message to show when the resume cannot be opened.
@@ -42,16 +56,7 @@ export async function openResume(resume: ResumeLink, { download = false } = {}) 
   const tab = download ? null : window.open("", "_blank");
 
   try {
-    const accessToken = store.getState().auth.accessToken;
-    const response = await fetch(resumeHref(resume), {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
-
-    if (!response.ok) {
-      throw new Error(response.status === 404 ? "The resume file was not found." : "Could not open the resume. Please try again.");
-    }
-
-    const fileUrl = URL.createObjectURL(await response.blob());
+    const fileUrl = await loadResumeFile(resume);
 
     if (download) {
       const link = document.createElement("a");

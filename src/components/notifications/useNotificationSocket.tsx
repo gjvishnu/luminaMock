@@ -53,7 +53,8 @@ export function useNotificationSocket(enabled: boolean) {
             onClose={closeToast}
             onOpen={() => {
               closeToast();
-              // A job notification is cleared by opening the job; an update by opening it here.
+              // A job is cleared by opening it, and an announcement by the Announcements screen;
+              // an application update by opening it here.
               if (notification.type === "APPLICATION_STATUS") {
                 void dispatch(authApi.endpoints.markNotificationRead.initiate(notification.id));
               }

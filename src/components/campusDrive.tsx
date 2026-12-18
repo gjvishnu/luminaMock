@@ -35,9 +35,10 @@ import {
   useGetCompaniesQuery,
   useGetDriveSummaryQuery,
   useGetDrivesQuery,
-  useLazyGetDrivesQuery,
 } from "../redux/api";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection } from "./selection/useRowSelection";
 
 // Icon and colours of each summary card, by its key from GET /api/drives/summary.
 const CARD_STYLES: Record<DriveSummaryCard["key"], { icon: LucideIcon; bg: string; iconColor: string }> = {
@@ -77,6 +78,12 @@ function getCompanyId(company: CompanyRecord) {
 
 function getDriveId(drive: DriveRecord) {
   return String(drive.driveUuid ?? drive.driveId ?? drive.id ?? "");
+}
+
+// Each row is one job role, so a drive with two roles is two rows.
+function getDriveRowId(drive: DriveRecord) {
+  const id = getDriveId(drive);
+  return id ? `${id}:${drive.roles?.[0]?.id ?? ""}` : "";
 }
 
 function getCompanyName(drive: DriveRecord) {
@@ -247,26 +254,6 @@ export const CampusDrive = () => {
     ...getDateParams(dateFilter),
   };
   const { data, error, isLoading, isFetching, refetch } = useGetDrivesQuery({ ...listParams, page, pageSize: PAGE_SIZE });
-  const [fetchDrives] = useLazyGetDrivesQuery();
-  const [exporting, setExporting] = useState(false);
-
-  // Export: every drive role matching the search and filters (all pages), as an Excel file.
-  const handleExport = async () => {
-    setExporting(true);
-    try {
-      const drives: DriveRecord[] = [];
-      for (let next = 1, pages = 1; next <= pages; next += 1) {
-        const result = await fetchDrives({ ...listParams, page: next, pageSize: 100 }).unwrap();
-        drives.push(...result.drives);
-        pages = result.pagination.totalPages;
-      }
-      await downloadDrivesExcel(drives);
-    } catch (exportError) {
-      toast.error(getErrorMessage(exportError, "Couldn't export campus drives. Please try again."));
-    } finally {
-      setExporting(false);
-    }
-  };
 
   // Deleting the last row of the last page leaves the current page out of range.
   const lastPage = Math.max(data?.pagination.totalPages ?? 1, 1);
@@ -410,8 +397,6 @@ export const CampusDrive = () => {
           isFetching={isFetching}
           error={error}
           onRetry={refetch}
-          onExport={() => void handleExport()}
-          exporting={exporting}
           onOpen={(drive) => {
             const id = getDriveId(drive);
             // Each row is one job role; open the details on that role.
@@ -465,8 +450,6 @@ function DriveTable({
   isFetching,
   error,
   onRetry,
-  onExport,
-  exporting,
   onOpen,
   onEdit,
 }: {
@@ -478,13 +461,25 @@ function DriveTable({
   isFetching: boolean;
   error: unknown;
   onRetry: () => void;
-  onExport: () => void;
-  exporting: boolean;
   onOpen: (drive: DriveRecord) => void;
   onEdit: (drive: DriveRecord) => void;
 }) {
   const [driveToDelete, setDriveToDelete] = useState<DriveRecord | null>(null);
   const [deleteDrive, { isLoading: isDeleting }] = useDeleteDriveMutation();
+  const [exporting, setExporting] = useState(false);
+  const selection = useRowSelection(drives, getDriveRowId);
+
+  // Export: only the ticked rows (from any page), as an Excel file.
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadDrivesExcel(selection.selectedRows);
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export campus drives. Please try again."));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const total = pagination?.total ?? 0;
   const totalPages = Math.max(pagination?.totalPages ?? 1, 1);
@@ -499,6 +494,7 @@ function DriveTable({
 
     try {
       await deleteDrive(driveId).unwrap();
+      selection.remove((drive) => getDriveId(drive) === driveId);
       setDriveToDelete(null);
       toast.success("Campus drive deleted successfully.");
     } catch (deleteError) {
@@ -513,15 +509,18 @@ function DriveTable({
           <h2 className="text-xs font-semibold text-slate-900 sm:text-base">Campus Drives</h2>
           {isFetching && !isLoading && <p className="mt-0.5 text-[10px] text-slate-400">Refreshing live data...</p>}
         </div>
-        <button
-          type="button"
-          onClick={onExport}
-          disabled={exporting || total === 0}
-          className="flex items-center gap-1.5 rounded-md border border-cyan-300 px-2.5 py-1.5 text-[10px] font-medium text-cyan-600 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:rounded-lg sm:px-3 sm:py-2 sm:text-sm"
-        >
-          {exporting ? <LoaderCircle size={13} className="animate-spin sm:h-4 sm:w-4" /> : <Download size={13} className="sm:h-4 sm:w-4" />}
-          {exporting ? "Exporting..." : "Export"}
-        </button>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <SelectionSummary selection={selection} />
+          <button
+            type="button"
+            onClick={() => void handleExport()}
+            disabled={exporting || selection.count === 0}
+            className="flex items-center gap-1.5 rounded-md border border-cyan-300 px-2.5 py-1.5 text-[10px] font-medium text-cyan-600 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-2 sm:rounded-lg sm:px-3 sm:py-2 sm:text-sm"
+          >
+            {exporting ? <LoaderCircle size={13} className="animate-spin sm:h-4 sm:w-4" /> : <Download size={13} className="sm:h-4 sm:w-4" />}
+            {exporting ? "Exporting..." : "Export"}
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -547,6 +546,9 @@ function DriveTable({
           <table className="w-full min-w-[950px] border-collapse sm:min-w-[1100px]">
             <thead>
               <tr className="bg-slate-50 text-left">
+                <th className="w-10 px-3 py-2 sm:px-4 sm:py-3">
+                  <SelectPageCheckbox selection={selection} noun="drives" />
+                </th>
                 {[
                   "Company",
                   "Job Role",
@@ -590,6 +592,14 @@ function DriveTable({
                     role={id ? "link" : undefined}
                     className={`${id ? "cursor-pointer" : ""} border-t border-gray-200 hover:bg-slate-50/60 focus:bg-cyan-50/40 focus:outline-none`}
                   >
+                    {/* Ticking a row must not open the drive. */}
+                    <td
+                      className="cursor-default px-3 py-2 sm:px-4 sm:py-3"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      <SelectRowCheckbox selection={selection} row={drive} label={`${company} ${getRoleName(role)}`} />
+                    </td>
                     <td className="px-3 py-2 sm:px-4 sm:py-3">
                       <p className="text-[10px] font-semibold text-slate-900 sm:text-[12px]">{company}</p>
                       {typeof drive.company === "object" && drive.company?.location && <p className="text-[9px] text-slate-500 sm:text-xs">{drive.company.location}</p>}
@@ -664,8 +674,9 @@ function DriveTable({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-3 py-2.5 sm:px-4 sm:py-3">
-        <p className="text-[10px] text-slate-500 sm:text-sm">Showing {firstRow} to {lastRow} of {total} drive{total === 1 ? "" : "s"}</p>
+      {/* Count on the left, page buttons centred; stacked and centred on phones. */}
+      <div className="flex flex-col items-center gap-2 border-t border-gray-200 px-3 py-2.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-4 sm:py-3">
+        <p className="text-[10px] text-slate-500 sm:justify-self-start sm:text-sm">Showing {firstRow} to {lastRow} of {total} drive{total === 1 ? "" : "s"}</p>
         <div className="flex items-center gap-1.5">
           <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPageChange(page - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={15} /></button>
           {visiblePages.map((pageNumber) => (

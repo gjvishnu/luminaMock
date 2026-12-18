@@ -1,8 +1,9 @@
-import { authApi, type JobDetailRecord, useGetJobMatchQuery, useGetJobQuery } from "../../../redux/api";
+import { authApi, type ApplicationStatusValue, type JobDetailRecord, useGetJobMatchQuery, useGetJobQuery } from "../../../redux/api";
 import { useAppDispatch } from "../../../redux";
 import { getApiErrorMessage } from "../../formHelpers";
 import { ProfileLoadError, ProfileLoading } from "../profile/ProfileStatus";
 import { CompanyLogo } from "../shared/CompanyLogo";
+import { DetailCard } from "../shared/DetailCard";
 import { DetailMeta } from "../shared/DetailMeta";
 import { EmptyState } from "../shared/EmptyState";
 import { PageBreadcrumb } from "../shared/PageBreadcrumb";
@@ -15,6 +16,7 @@ import { MatchCard } from "./MatchCard";
 import { ReviewsCard } from "./ReviewsCard";
 import { SelectionProcess } from "./SelectionProcess";
 import { TipsCard } from "./TipsCard";
+import { WithdrawApplicationDialog } from "./WithdrawApplicationDialog";
 import { formatDate, formatDaysLeft, formatJobType, toJobListing } from "./jobHelpers";
 import {
   Bookmark,
@@ -25,9 +27,13 @@ import {
   FileText,
   MapPin,
   Share2,
+  Undo2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+
+// A student can withdraw while the application is still in progress (the server checks the same).
+const WITHDRAWABLE: ApplicationStatusValue[] = ["APPLIED", "SHORTLISTED", "INTERVIEW"];
 
 function getErrorStatus(error: unknown) {
   return typeof error === "object" && error !== null && "status" in error ? (error as { status: unknown }).status : undefined;
@@ -85,7 +91,7 @@ function JobDetailsLoader({ roleId, studentId }: { roleId: string; studentId: st
 
 function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecord; studentId: string }) {
   const [saved, setSaved] = useState(false);
-  const [activeTab, setActiveTab] = useState("Overview");
+  const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
   const [isApplyOpen, setIsApplyOpen] = useState(false);
   // Set right after a successful apply, before the refetched job arrives with `application`.
   const [appliedAt, setAppliedAt] = useState<string | null>(null);
@@ -97,14 +103,10 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
   const retryMatch = () => void matchQuery.refetch();
   const applicationDate = jobRecord.application?.appliedAt ?? appliedAt;
   const applied = Boolean(applicationDate);
+  const application = jobRecord.application;
+  const withdrawn = application?.status === "WITHDRAWN";
+  const canWithdraw = Boolean(application && WITHDRAWABLE.includes(application.status));
   const batches = jobRecord.eligibility.graduationYears;
-  const tabs = [
-    "Overview",
-    "Job Description",
-    "Eligibility",
-    "About Company",
-    "Reviews",
-  ];
 
   return (
     <div className="space-y-3 pb-5 text-slate-800">
@@ -115,6 +117,16 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
           currentLabel={job.companyName}
         />
         <div className="flex items-center gap-2">
+          {canWithdraw && (
+            <button
+              type="button"
+              onClick={() => setIsWithdrawOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:border-rose-300 hover:bg-rose-50"
+            >
+              <Undo2 size={14} />
+              Withdraw Application
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSaved((value) => !value)}
@@ -169,7 +181,11 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
             <CalendarDays size={15} className="text-slate-500" />
             {job.applyBy}
           </p>
-          {applied ? (
+          {withdrawn ? (
+            <p className="mt-3 text-xs font-bold text-slate-500">
+              You withdrew this application
+            </p>
+          ) : applied ? (
             <p className="mt-3 text-xs font-bold text-emerald-600">
               Applied on {formatDate(applicationDate!)}
             </p>
@@ -184,9 +200,11 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
             type="button"
             disabled={applied}
             onClick={() => setIsApplyOpen(true)}
-            className="mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-cyan-500 text-xs font-semibold text-white transition hover:bg-cyan-600 disabled:cursor-not-allowed disabled:bg-emerald-500"
+            className={`mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-cyan-500 text-xs font-semibold text-white transition hover:bg-cyan-600 disabled:cursor-not-allowed ${withdrawn ? "disabled:bg-slate-400" : "disabled:bg-emerald-500"}`}
           >
-            {applied ? (
+            {withdrawn ? (
+              "Withdrawn"
+            ) : applied ? (
               <>
                 <CheckCircle2 size={14} /> Applied
               </>
@@ -204,29 +222,17 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
         </aside>
       </section>
 
-      <nav
-        className="flex overflow-x-auto border-b border-slate-200 bg-white"
-        aria-label="Job details sections"
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            className={`shrink-0 border-b-2 px-4 py-3 text-xs font-medium transition first:pl-2 sm:px-5 ${activeTab === tab ? "border-cyan-500 text-cyan-600" : "border-transparent text-slate-600 hover:text-cyan-600"}`}
-          >
-            {tab}
-          </button>
-        ))}
-      </nav>
-
       <AiPlacementInsights job={job} />
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px]">
         <main className="space-y-3">
-          <SelectionProcess processes={jobRecord.selectionProcesses ?? []} />
-          <DetailSkills skills={jobRecord.skills ?? []} />
-          <AboutRole job={job} />
+          {/* Selection process and skills share one card. */}
+          <DetailCard>
+            <SelectionProcess processes={jobRecord.selectionProcesses ?? []} />
+            <div className="my-5 border-t border-slate-100" />
+            <DetailSkills skills={jobRecord.skills ?? []} />
+          </DetailCard>
+          <AboutRole job={jobRecord} />
         </main>
         <aside className="space-y-3">
           <MatchCard data={matchQuery.data} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
@@ -234,6 +240,16 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
           <ReviewsCard companyId={jobRecord.company.id} companyName={jobRecord.company.name} />
         </aside>
       </div>
+
+      {isWithdrawOpen && application && (
+        <WithdrawApplicationDialog
+          applicationId={application.id}
+          roleId={jobRecord.id}
+          companyName={job.companyName}
+          role={job.role}
+          onClose={() => setIsWithdrawOpen(false)}
+        />
+      )}
 
       {isApplyOpen && (
         <ApplyJobDialog

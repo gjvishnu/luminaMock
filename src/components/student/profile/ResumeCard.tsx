@@ -2,10 +2,11 @@ import type { ProfileData } from "../shared/types";
 import { DetailCard } from "../shared/DetailCard";
 import { toProfileResume } from "../shared/helpers";
 import { checkResumeFile, openResume } from "../shared/resumeFile";
+import { ResumePreviewModal } from "../shared/ResumePreviewModal";
 import { getApiErrorMessage } from "../../formHelpers";
 import { useDeleteResumeMutation, useUploadResumeFileMutation } from "../../../redux/api";
 import { CheckCircle2, Download, Eye, FileText, Loader2, Trash2, Upload } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 const keepProfile = () => {};
 
@@ -36,6 +37,9 @@ export function ResumeCard({
   const [uploadResume, { isLoading: isUploading }] = useUploadResumeFileMutation();
   const [deleteResume, { isLoading: isDeleting }] = useDeleteResumeMutation();
   const isBusy = isUploading || isDeleting;
+  // View Resume shows the PDF in a pop-up on this page, not in a new tab.
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const resumeLink = { url: resume.url, fileName: resume.name, mimeType: resume.mimeType };
 
   const setResume = (next: ProfileData["resume"]) => onProfileChange((prev) => ({ ...prev, resume: next }));
 
@@ -79,10 +83,8 @@ export function ResumeCard({
     }
   };
 
-  const handleOpen = (download: boolean) => {
-    openResume({ url: resume.url, fileName: resume.name, mimeType: resume.mimeType }, { download }).catch((error: Error) =>
-      onNotice(error.message),
-    );
+  const handleDownload = () => {
+    openResume(resumeLink, { download: true }).catch((error: Error) => onNotice(error.message));
   };
 
   const details = ["PDF", resume.size, resume.updated && `Updated ${resume.updated}`].filter(Boolean).join(" · ");
@@ -147,7 +149,7 @@ export function ResumeCard({
 
       <div className="mt-4 flex flex-wrap gap-2">
         {hasResume && (
-          <button type="button" onClick={() => handleOpen(false)} disabled={isBusy} className={outlineButton}>
+          <button type="button" onClick={() => setIsPreviewOpen(true)} disabled={isBusy} className={outlineButton}>
             <Eye size={14} /> View Resume
           </button>
         )}
@@ -163,11 +165,13 @@ export function ResumeCard({
           </button>
         )}
         {hasResume && (
-          <button type="button" onClick={() => handleOpen(true)} disabled={isBusy} className={outlineButton}>
+          <button type="button" onClick={handleDownload} disabled={isBusy} className={outlineButton}>
             <Download size={14} /> Download Resume
           </button>
         )}
       </div>
+
+      {isPreviewOpen && hasResume && <ResumePreviewModal resume={resumeLink} onClose={() => setIsPreviewOpen(false)} />}
     </DetailCard>
   );
 }

@@ -19,7 +19,9 @@ import { Detonator } from "./components/detonator";
 import { BulkUpdate } from "./components/bulkUpdate";
 import { RoleProvider } from "./context/roleProvider";
 import { RequireAuth } from "./components/requireAuth";
+import { ForgotPassword } from "./pages/forgotPassword";
 import { Login } from "./pages/login";
+import { ResetPassword } from "./pages/resetPassword";
 
 import { ApplicationDetailRoute } from "./components/student/applications/ApplicationDetailRoute";
 import { StudentApplicationDetailRoute } from "./components/student/applications/StudentApplicationDetailRoute";
@@ -31,6 +33,7 @@ import { StudentDetails } from "./components/student/misc/StudentDetails";
 import { StudentResume } from "./components/student/misc/StudentResume";
 import { StudentProfile } from "./components/student/profile/StudentProfile";
 import { StudentProfileEdit } from "./components/student/profile/StudentProfileEdit";
+import { HandCursorScreen } from "./components/HandCursorScreen";
 
 function AppLayout() {
   return (
@@ -48,6 +51,15 @@ export const router = createBrowserRouter([
       {
         path: "/login",
         element: <Login />,
+      },
+      {
+        path: "/forgot-password",
+        element: <ForgotPassword />,
+      },
+      {
+        // Opened from the link in the password reset email.
+        path: "/reset-password",
+        element: <ResetPassword />,
       },
       {
         element: <RequireAuth />,
@@ -87,31 +99,31 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: "students",
-                    element: <Students />,
+                    element: <HandCursorScreen><Students /></HandCursorScreen>,
                   },
                   {
                     path: "students/:studentId",
-                    element: <StudentDetails />,
+                    element: <HandCursorScreen><StudentDetails /></HandCursorScreen>,
                   },
                   {
                     path: "students/:studentId/applications",
-                    element: <StudentApplicationDetails />,
+                    element: <HandCursorScreen><StudentApplicationDetails /></HandCursorScreen>,
                   },
                   {
                     path: "students/:studentId/applications/:applicationId",
-                    element: <StudentApplicationDetailRoute />,
+                    element: <HandCursorScreen><StudentApplicationDetailRoute /></HandCursorScreen>,
                   },
                   {
                     path: "campusdrive",
-                    element: <CampusDrive />,
+                    element: <HandCursorScreen><CampusDrive /></HandCursorScreen>,
                   },
                   {
                     path: "campusdrive/:driveId",
-                    element: <DriveDetails />,
+                    element: <HandCursorScreen><DriveDetails /></HandCursorScreen>,
                   },
                   {
                     path: "campusdrive/:driveId/edit",
-                    element: <EditDrive />,
+                    element: <HandCursorScreen><EditDrive /></HandCursorScreen>,
                   },
                   {
                     path: "jdrecommendation",
@@ -155,31 +167,31 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: "jobs",
-                    element: <StudentJobs />,
+                    element: <HandCursorScreen><StudentJobs /></HandCursorScreen>,
                   },
                   {
                     path: "jobs/:jobId",
-                    element: <StudentJobDetails />,
+                    element: <HandCursorScreen><StudentJobDetails /></HandCursorScreen>,
                   },
                   {
                     path: "applications",
-                    element: <StudentApplications />,
+                    element: <HandCursorScreen><StudentApplications /></HandCursorScreen>,
                   },
                   {
                     path: "applications/:applicationId",
-                    element: <ApplicationDetailRoute />,
+                    element: <HandCursorScreen><ApplicationDetailRoute /></HandCursorScreen>,
                   },
                   {
                     path: "profile",
-                    element: <StudentProfile />,
+                    element: <HandCursorScreen><StudentProfile /></HandCursorScreen>,
                   },
                   {
                     path: "profile/edit",
-                    element: <StudentProfileEdit />,
+                    element: <HandCursorScreen><StudentProfileEdit /></HandCursorScreen>,
                   },
                   {
                     path: "resume",
-                    element: <StudentResume />,
+                    element: <HandCursorScreen><StudentResume /></HandCursorScreen>,
                   },
                 ],
               },

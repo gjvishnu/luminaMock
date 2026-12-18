@@ -80,6 +80,7 @@ const studentMenuSections: MenuSection[] = [
       { label: "Dashboard", icon: LayoutDashboard, route: "dashboard" },
       { label: "Jobs", icon: BriefcaseBusiness, route: "jobs" },
       { label: "Applications", icon: ClipboardList, route: "applications" },
+      { label: "Announcements", icon: Megaphone, route: "announcements" },
       { label: "Profile", icon: UserRound, route: "profile" },
     ],
   },

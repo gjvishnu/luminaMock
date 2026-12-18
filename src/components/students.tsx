@@ -31,11 +31,12 @@ import {
   useGetStudentFilterOptionsQuery,
   useGetStudentInsightsQuery,
   useGetStudentsPageQuery,
-  useLazyGetStudentsPageQuery,
 } from "../redux/api";
 import { Pagination } from "./student/shared/Pagination";
 import { StudentAttentionModal } from "./studentAttentionModal";
 import { downloadExcel, excelNumber, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 import { handleResumeLinkClick, resumeHref } from "./student/shared/resumeFile";
 
 type FilterOption = { value: string; label: string };
@@ -163,6 +164,9 @@ export const Students = () => {
     const timer = setTimeout(() => setSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  // Enter or the search icon searches straight away, without waiting for the debounce.
+  const submitSearch = () => setSearch(searchInput.trim());
 
   const updateFilter = (key: keyof typeof EMPTY_FILTERS) => (value: string) =>
     setSelected((current) => ({ ...current, [key]: value }));
@@ -330,9 +334,12 @@ export const Students = () => {
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search student..."
+                  placeholder="Search by name"
                   value={searchInput}
                   onChange={(event) => setSearchInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") submitSearch();
+                  }}
                   className="
           h-9
           w-full
@@ -356,19 +363,23 @@ export const Students = () => {
         "
                 />
 
-                <Search
-                  size={16}
+                <button
+                  type="button"
+                  aria-label="Search"
+                  onClick={submitSearch}
                   className="
           absolute
           right-3
           top-1/2
           -translate-y-1/2
           text-gray-500
+          transition
+          hover:text-gray-700
           max-sm:right-1
-          max-sm:h-2.5
-          max-sm:w-2.5
         "
-                />
+                >
+                  <Search size={16} className="max-sm:h-2.5 max-sm:w-2.5" />
+                </button>
               </div>
             </div>
 
@@ -1230,6 +1241,9 @@ function getStudentCount(value: unknown): string {
 
 const STUDENT_PAGE_SIZE = 10;
 
+const getStudentRowId = (student: StudentRecord) =>
+  String(student.userUuid ?? student.id ?? student.studentUuid ?? student.studentId ?? "");
+
 // Columns 4 to 11 (Register No. to Resume): one cell for a student who has no profile yet.
 const PROFILE_PENDING_COLUMNS = "4 / 12";
 
@@ -1249,20 +1263,16 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
     error,
     refetch,
   } = useGetStudentsPageQuery({ ...filters, page, pageSize: STUDENT_PAGE_SIZE });
-  const [fetchStudentsPage] = useLazyGetStudentsPageQuery();
   const [exporting, setExporting] = useState(false);
 
-  // Export: every student matching the current filters and search (all pages), as an Excel file.
+  const students = data?.students ?? [];
+  const selection = useRowSelection(students, getStudentRowId);
+
+  // Export: only the ticked students (from any page), as an Excel file.
   const handleExport = async () => {
     setExporting(true);
     try {
-      const rows: StudentRecord[] = [];
-      for (let next = 1, pages = 1; next <= pages; next += 1) {
-        const result = await fetchStudentsPage({ ...filters, page: next, pageSize: 100 }).unwrap();
-        rows.push(...result.students);
-        pages = result.pagination.totalPages;
-      }
-      await downloadStudentsExcel(rows);
+      await downloadStudentsExcel(selection.selectedRows);
     } catch (exportError) {
       toast.error(getErrorMessage(exportError, "Couldn't export students. Please try again."));
     } finally {
@@ -1270,7 +1280,6 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
     }
   };
 
-  const students = data?.students ?? [];
   const total = data?.pagination.total ?? 0;
   const totalPages = data?.pagination.totalPages ?? 0;
 
@@ -1290,11 +1299,12 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
           )}
         </h2>
 
-        <div className="flex gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <SelectionSummary selection={selection} />
           <button
             type="button"
             onClick={() => void handleExport()}
-            disabled={exporting || total === 0}
+            disabled={exporting || selection.count === 0}
             className="inline-flex items-center gap-1.5 rounded-md border border-gray-200 px-2.5 py-1.5 text-[10px] font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:rounded-lg sm:px-3 sm:py-2 sm:text-xs"
           >
             {exporting && <LoaderCircle size={12} className="animate-spin" />}
@@ -1312,10 +1322,7 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
             style={{ gridTemplateColumns: STUDENT_TABLE_COLUMNS }}
           >
             <div>
-              <input
-                type="checkbox"
-                className="h-3.5 w-3.5 accent-cyan-600 sm:h-4 sm:w-4"
-              />
+              <SelectPageCheckbox selection={selection} noun="students" />
             </div>
 
             <div className="text-[10px] font-semibold text-gray-500 sm:text-xs">
@@ -1391,6 +1398,7 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
                   <ProfilePendingRow
                     key={`pending-${student.userUuid ?? index}`}
                     student={student}
+                    selection={selection}
                   />
                 );
               }
@@ -1427,10 +1435,7 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
                 >
                   {/* Checkbox */}
                   <div>
-                    <input
-                      type="checkbox"
-                      className="h-3.5 w-3.5 accent-cyan-600 sm:h-4 sm:w-4"
-                    />
+                    <SelectRowCheckbox selection={selection} row={student} label={studentName} />
                   </div>
 
                   {/* Student */}
@@ -1607,7 +1612,13 @@ export default function StudentTable({ filters }: { filters?: StudentListFilters
 
 // A student whose account an admin created but who has not filled in their profile yet:
 // only the email is known, so the profile columns become one message.
-function ProfilePendingRow({ student }: { student: StudentRecord }) {
+function ProfilePendingRow({
+  student,
+  selection,
+}: {
+  student: StudentRecord;
+  selection: RowSelection<StudentRecord>;
+}) {
   const email = getStudentEmail(student);
   const message =
     student.profileMessage || "Student has not completed their profile yet.";
@@ -1620,10 +1631,7 @@ function ProfilePendingRow({ student }: { student: StudentRecord }) {
     >
       {/* Checkbox */}
       <div>
-        <input
-          type="checkbox"
-          className="h-3.5 w-3.5 accent-cyan-600 sm:h-4 sm:w-4"
-        />
+        <SelectRowCheckbox selection={selection} row={student} label={email ?? "student"} />
       </div>
 
       {/* Student */}

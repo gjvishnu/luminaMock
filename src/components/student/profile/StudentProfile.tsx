@@ -11,7 +11,7 @@ import { ResumeCard } from "./ResumeCard";
 import { SkillsCard } from "./SkillsCard";
 import { ProfileLoadError, ProfileLoading } from "./ProfileStatus";
 import { useStudentProfileData } from "./useStudentProfileData";
-import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, Clock3, FileText, GraduationCap, Pencil, Plus } from "lucide-react";
+import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, FileText, GraduationCap, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -95,7 +95,6 @@ function ProfileContent({
                     <div className="mt-2 flex flex-wrap gap-2">
                       {profile.department && <ProfileChip icon={Building2} text={profile.department} />}
                       <ProfileChip icon={FileText} text={`Reg. No. ${profile.registrationNumber}`} />
-                      {profile.semester && <ProfileChip icon={Clock3} text={profile.semester} />}
                     </div>
                   )}
                 </div>

@@ -11,12 +11,10 @@ import {
 import { FieldError, InputField, SearchableDropdown } from "../../formFields";
 import { getApiErrorMessage, getChangedFields } from "../../formHelpers";
 import { CustomSelect } from "../shared/CustomSelect";
-import { formatSemester } from "../shared/helpers";
 import { ProfileSection } from "../shared/ProfileSection";
 import { SectionSaveFooter } from "./SectionSaveFooter";
 
 const batchOptions = ["2024", "2025", "2026", "2027", "2028"];
-const semesterOptions = Array.from({ length: 8 }, (_, index) => formatSemester(index + 1));
 
 type Fields = {
   name: string;
@@ -24,7 +22,6 @@ type Fields = {
   departmentId: string;
   degreeId: string;
   batch: string;
-  semester: string;
   cgpa: string;
   backlogs: string;
   phone: string;
@@ -38,8 +35,7 @@ const fieldMessages: Record<Exclude<keyof Fields, "cgpa" | "backlogs">, string> 
   registrationNumber: "Registration number is required.",
   departmentId: "Department is required.",
   degreeId: "Program is required.",
-  batch: "Batch is required.",
-  semester: "Semester is required.",
+  batch: "Graduation year is required.",
   phone: "Phone is required.",
   dateOfBirth: "Date of birth is required.",
   location: "Location is required.",
@@ -52,7 +48,6 @@ function toFields(student: StudentProfileRecord | null): Fields {
     departmentId: student?.departmentId ?? "",
     degreeId: student?.degreeId ?? "",
     batch: student?.batch ? String(student.batch) : "",
-    semester: student?.semester ? formatSemester(student.semester) : "",
     cgpa: student?.cgpa == null ? "" : String(student.cgpa),
     backlogs: student?.backlogs == null ? "" : String(student.backlogs),
     phone: student?.phone ?? "",
@@ -68,7 +63,6 @@ function toBody(fields: Fields) {
     departmentId: fields.departmentId,
     degreeId: fields.degreeId,
     batch: Number(fields.batch),
-    semester: parseInt(fields.semester, 10),
     cgpa: fields.cgpa.trim() ? Number(fields.cgpa) : null,
     backlogs: fields.backlogs.trim() ? Number(fields.backlogs) : null,
     phone: fields.phone.trim(),
@@ -221,17 +215,12 @@ export function BasicDetailsEditor({
         />
 
         <div>
-          <span className="mb-1.5 block text-xs font-bold text-slate-800">Batch / Semester <span className="ml-1 font-bold text-red-500">*</span></span>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <CustomSelect value={fields.batch} onChange={(value) => setField("batch", value)} options={batchOptions} placeholder="Batch" />
-              <FieldError message={errors.batch} />
-            </div>
-            <div>
-              <CustomSelect value={fields.semester} onChange={(value) => setField("semester", value)} options={semesterOptions} placeholder="Semester" />
-              <FieldError message={errors.semester} />
-            </div>
-          </div>
+          <span className="mb-1.5 block text-xs font-bold text-slate-800">
+            Batch <span className="font-medium text-slate-500">(Graduation Year)</span>
+            <span className="ml-1 font-bold text-red-500">*</span>
+          </span>
+          <CustomSelect value={fields.batch} onChange={(value) => setField("batch", value)} options={batchOptions} placeholder="Select graduation year" />
+          <FieldError message={errors.batch} />
         </div>
 
         <div>

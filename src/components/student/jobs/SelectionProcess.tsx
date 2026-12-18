@@ -1,5 +1,4 @@
 import type { SelectionProcess as SelectionProcessValue } from "../../../redux/api";
-import { DetailCard } from "../shared/DetailCard";
 import {
   BriefcaseBusiness,
   Building2,
@@ -45,8 +44,8 @@ export function SelectionProcess({ processes }: { processes: string[] }) {
   const columns = Math.min(processes.length, 5);
 
   return (
-    <DetailCard>
-      <h2 className="text-sm font-bold text-slate-800 sm:text-base">
+    <section aria-labelledby="selection-process-title">
+      <h2 id="selection-process-title" className="text-sm font-bold text-slate-800 sm:text-base">
         Selection Process
       </h2>
       {processes.length === 0 ? (
@@ -95,6 +94,6 @@ export function SelectionProcess({ processes }: { processes: string[] }) {
         The selection process may vary slightly depending on the role and
         location.
       </div>
-    </DetailCard>
+    </section>
   );
 }

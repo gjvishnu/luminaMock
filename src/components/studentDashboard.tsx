@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, FileText } from "lucide-react";
+import { ArrowRight, FileText } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type StudentDashboardResponse, useGetStudentDashboardQuery } from "../redux/api";
@@ -183,37 +183,6 @@ function RecommendedJobsCard({ recommended }: { recommended: StudentDashboardRes
   );
 }
 
-function SkillDemandCard({ skills }: { skills: StudentDashboardResponse["skillsInDemand"] }) {
-  // Bars are drawn against the number of companies with open drives (or the top skill, if that is missing).
-  const maxCompanies = skills.totalCompanies || skills.items[0]?.companyCount || 1;
-
-  return (
-    <section className={`${cardClass} h-full min-h-[280px] max-h-[360px] overflow-y-auto bg-white p-4 sm:p-5`}>
-      <SectionHeading title="Skills Companies Are Looking For" />
-      {skills.items.length === 0 ? (
-        <CardEmptyText>No open drives are asking for skills right now.</CardEmptyText>
-      ) : (
-        <div className="mt-5 space-y-3.5">
-          {skills.items.map((skill) => (
-            <div key={skill.skillId} className="grid grid-cols-[88px_minmax(0,1fr)_80px] items-center gap-2 text-[11px]">
-              <span className="flex min-w-0 items-center gap-1 font-medium text-slate-700" title={skill.studentHasSkill ? "You have this skill" : undefined}>
-                <span className="truncate">{skill.skill}</span>
-                {skill.studentHasSkill && <CheckCircle2 size={12} className="shrink-0 text-emerald-500" aria-label="You have this skill" />}
-              </span>
-              <span className="h-2 overflow-hidden rounded-full bg-slate-100">
-                <span className="block h-full rounded-full bg-cyan-400" style={{ width: `${Math.min(100, (skill.companyCount / maxCompanies) * 100)}%` }} />
-              </span>
-              <span className="text-right text-slate-500">
-                <b className="text-cyan-500">{skill.companyCount}</b> compan{skill.companyCount === 1 ? "y" : "ies"}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 function UpcomingOngoingDrivesCard({ drives, studentId }: { drives: StudentDashboardResponse["upcomingDrives"]; studentId: string }) {
   const navigate = useNavigate();
   const [applyingTo, setApplyingTo] = useState<DashboardDrive | null>(null);
@@ -246,7 +215,9 @@ function UpcomingOngoingDrivesCard({ drives, studentId }: { drives: StudentDashb
                 </button>
                 <div className="text-right">
                   <p className="text-[11px] font-medium text-slate-700">{formatCtc(drive.ctcPackage)}</p>
-                  {drive.application ? (
+                  {drive.application?.status === "WITHDRAWN" ? (
+                    <span className="mt-1 inline-block rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-500">Withdrawn</span>
+                  ) : drive.application ? (
                     <button
                       type="button"
                       onClick={() => navigate("/applications")}
@@ -288,7 +259,8 @@ function UpcomingOngoingDrivesCard({ drives, studentId }: { drives: StudentDashb
 
 export function StudentDashboard() {
   return (
-    <div className="-m-3 min-h-full space-y-4 bg-slate-50 p-3 pb-5 text-slate-800 sm:p-4">
+    // Every link and enabled button on the dashboard (dialogs included) shows the hand cursor.
+    <div className="-m-3 min-h-full space-y-4 bg-slate-50 p-3 pb-5 text-slate-800 sm:p-4 [&_a]:cursor-pointer [&_button:not(:disabled)]:cursor-pointer [&_label:has(input[type=file])]:cursor-pointer">
       <RequireStudentRecord
         loadingLabel="Loading your dashboard..."
         emptyTitle="Complete your profile to get started"
@@ -319,10 +291,7 @@ function DashboardContent({ studentId }: { studentId: string }) {
         <LuminaAiInsightsCard studentId={studentId} />
       </div>
 
-      <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-        <RecommendedJobsCard recommended={data.recommendedJobs} />
-        <SkillDemandCard skills={data.skillsInDemand} />
-      </div>
+      <RecommendedJobsCard recommended={data.recommendedJobs} />
     </>
   );
 }

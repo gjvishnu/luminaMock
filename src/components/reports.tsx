@@ -19,17 +19,19 @@ import {
 } from "lucide-react";
 import { useState, type ElementType } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "material-react-toastify";
 import {
   type ReportCardKey,
   type ReportParams,
   type ReportResponse,
   useGetReportFiltersQuery,
   useGetReportQuery,
-  useLazyGetReportQuery,
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 
 // Every number and label comes from GET /api/reports and GET /api/reports/filters;
 // only icons, colors and layout live here.
@@ -53,6 +55,8 @@ const STAGE_STYLES: Record<string, { color: string; background: string; icon: El
   REJECTED: { color: "#f05262", background: "#fff1f2", icon: UserX },
 };
 
+type CompanyHistory = ReportResponse["driveHistory"]["data"][number];
+
 export const Reports = () => {
   const navigate = useNavigate();
   const [departmentId, setDepartmentId] = useState("");
@@ -73,7 +77,8 @@ export const Reports = () => {
     // Students apply and officers update outcomes from their own sessions: reload on open.
     { refetchOnMountOrArgChange: true },
   );
-  const [fetchReport] = useLazyGetReportQuery();
+  // The filters change each company's numbers, so a new filter starts with nothing ticked.
+  const selection = useRowSelection(data?.driveHistory.data ?? [], (row) => row.company.id, JSON.stringify(params));
 
   const clearFilters = () => {
     setDepartmentId("");
@@ -81,26 +86,17 @@ export const Reports = () => {
     setPage(1);
   };
 
-  // Export Report: cards, overview and every Drive History row (all pages) as an Excel file.
+  // Export Report: only the ticked Drive History companies (from any page), as an Excel file.
+  // The cards, overview and totals are left out because they count every company.
   const exportReport = async (report: ReportResponse) => {
     setExporting(true);
     try {
-      const rows: ReportResponse["driveHistory"]["data"] = [];
-      for (let next = 1, totalPages = 1; next <= totalPages; next += 1) {
-        const result = await fetchReport({ ...params, page: next, pageSize: 100 }).unwrap();
-        rows.push(...result.driveHistory.data);
-        totalPages = result.driveHistory.pagination.totalPages;
-      }
-      const { years, totals } = report.driveHistory;
+      const { years } = report.driveHistory;
       const lines: ExcelRow[] = [
         ["Report", report.scope.label],
         [],
-        ...report.cards.map((card) => [card.title, card.valueLabel, card.change.label]),
-        [],
-        ...report.overview.stages.map((stage) => [stage.label, stage.count, stage.caption]),
-        [],
         ["Company", "Total Drives", ...years.map((year) => `Drives ${year}`), "Total Applications", "Students Placed", "Students Rejected", "Main Reasons"],
-        ...rows.map((row) => [
+        ...selection.selectedRows.map((row) => [
           row.company.name,
           row.totalDrives,
           ...years.map((year) => row.drivesByYear[year] ?? 0),
@@ -109,15 +105,15 @@ export const Reports = () => {
           row.rejected,
           row.reasons.map((reason) => `${reason.label} (${reason.count})`).join("; "),
         ]),
-        ["Total", totals.totalDrives, ...years.map((year) => totals.drivesByYear[year] ?? 0), totals.applications, totals.studentsPlaced, totals.rejected, ""],
       ];
-      // Bold: the report title, the Drive History header and its Total row.
-      const tableHeader = lines.findIndex((line) => line[0] === "Company");
+      // Bold: the report title and the table header.
       await downloadExcel(`placement_report_${report.scope.label}`, lines, {
         sheetName: "Placement Report",
-        boldRows: [0, tableHeader, lines.length - 1],
+        boldRows: [0, 2],
         freezeRows: 0,
       });
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export the report. Please try again."));
     } finally {
       setExporting(false);
     }
@@ -149,7 +145,8 @@ export const Reports = () => {
           />
         </div>
 
-        <div className="flex w-full gap-2 md:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
+          <SelectionSummary selection={selection} />
           <button
             type="button"
             onClick={clearFilters}
@@ -161,7 +158,7 @@ export const Reports = () => {
           <button
             type="button"
             onClick={() => data && void exportReport(data)}
-            disabled={!data || exporting}
+            disabled={!data || exporting || selection.count === 0}
             className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-[10px] font-semibold text-slate-700 transition hover:border-cyan-200 hover:bg-cyan-50/40 disabled:cursor-not-allowed disabled:opacity-50 sm:text-xs md:flex-none"
           >
             {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />}
@@ -210,6 +207,7 @@ export const Reports = () => {
 
           <DriveHistory
             report={data}
+            selection={selection}
             pageSize={pageSize}
             onPageChange={setPage}
             onPageSizeChange={(size) => {
@@ -233,12 +231,14 @@ export const Reports = () => {
 
 function DriveHistory({
   report,
+  selection,
   pageSize,
   onPageChange,
   onPageSizeChange,
   onViewAll,
 }: {
   report: ReportResponse;
+  selection: RowSelection<CompanyHistory>;
   pageSize: number;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
@@ -257,6 +257,7 @@ function DriveHistory({
         <table className="w-full min-w-[1340px] border-collapse text-left text-[10px] sm:text-xs">
           <thead className="text-slate-700">
             <tr className="bg-slate-50">
+              <TableHeader rowSpan={2}><SelectPageCheckbox selection={selection} noun="companies" /></TableHeader>
               <TableHeader rowSpan={2}>Company</TableHeader>
               <TableHeader rowSpan={2}>Total Drives</TableHeader>
               <TableHeader colSpan={years.length}>Drives Conducted</TableHeader>
@@ -274,11 +275,12 @@ function DriveHistory({
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={years.length + 7} className="px-3 py-10 text-center text-slate-500">No drives or applications for these filters.</td>
+                <td colSpan={years.length + 8} className="px-3 py-10 text-center text-slate-500">No drives or applications for these filters.</td>
               </tr>
             )}
             {rows.map((row) => (
               <tr key={row.company.id} className="border-t border-slate-200 align-middle transition hover:bg-cyan-50/30">
+                <TableCell><SelectRowCheckbox selection={selection} row={row} label={row.company.name} /></TableCell>
                 <TableCell className="font-semibold">{row.company.name}</TableCell>
                 <TableCell className="text-center font-semibold">{row.totalDrives}</TableCell>
                 {years.map((year) => <TableCell key={year} className="text-center">{row.drivesByYear[year] ?? 0}</TableCell>)}
@@ -306,6 +308,7 @@ function DriveHistory({
           {rows.length > 0 && (
             <tfoot>
               <tr className="border-t border-slate-200 bg-slate-50 font-bold text-slate-800">
+                <TableCell>{null}</TableCell>
                 <TableCell>Total</TableCell>
                 <TableCell className="text-center">{totals.totalDrives}</TableCell>
                 {years.map((year) => <TableCell key={year} className="text-center">{totals.drivesByYear[year] ?? 0}</TableCell>)}

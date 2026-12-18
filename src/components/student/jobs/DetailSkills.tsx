@@ -1,14 +1,13 @@
 import type { JobRecord } from "../../../redux/api";
-import { DetailCard } from "../shared/DetailCard";
 import { CheckCircle2 } from "lucide-react";
 
 export function DetailSkills({ skills }: { skills: JobRecord["skills"] }) {
   const matchedCount = skills.filter((skill) => skill.matched).length;
 
   return (
-    <DetailCard>
+    <section aria-labelledby="job-skills-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-slate-800 sm:text-base">
+        <h2 id="job-skills-title" className="text-sm font-bold text-slate-800 sm:text-base">
           Skills They Are Looking For
         </h2>
         {skills.length > 0 && (
@@ -35,6 +34,6 @@ export function DetailSkills({ skills }: { skills: JobRecord["skills"] }) {
           ))}
         </div>
       )}
-    </DetailCard>
+    </section>
   );
 }

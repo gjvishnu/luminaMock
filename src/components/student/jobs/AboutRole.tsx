@@ -1,26 +1,22 @@
-import type { JobListing } from "../shared/types";
+import type { JobDetailRecord } from "../../../redux/api";
 import { DetailCard } from "../shared/DetailCard";
-import { DetailMeta } from "../shared/DetailMeta";
-import { BriefcaseBusiness, Building2, Clock3, FileText, UserRound } from "lucide-react";
+import { JdDocumentButton } from "../shared/JdDocumentButton";
 
-export function AboutRole({ job }: { job: JobListing }) {
+/** The role's job description: the typed text, or the JD PDF to open in a pop-up. */
+export function AboutRole({ job }: { job: Pick<JobDetailRecord, "jobDescription" | "jdPdfUrl" | "jdFile"> }) {
+  const text = job.jobDescription?.trim();
+
   return (
     <DetailCard>
-      <h2 className="text-sm font-bold text-slate-800 sm:text-base">
-        About the Role
-      </h2>
-      <p className="mt-3 text-xs leading-5 text-slate-600">
-        You will be part of a fast-paced team at {job.companyName} working on
-        real-world problems. You will get opportunities to work with new
-        technologies and build scalable software solutions.
-      </p>
-      <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-5">
-        <DetailMeta icon={BriefcaseBusiness}>Software Engineer</DetailMeta>
-        <DetailMeta icon={Building2}>Work from Office</DetailMeta>
-        <DetailMeta icon={Clock3}>Fresher</DetailMeta>
-        <DetailMeta icon={FileText}>{job.ctc}</DetailMeta>
-        <DetailMeta icon={UserRound}>2 Years</DetailMeta>
-      </div>
+      <h2 className="text-sm font-bold text-slate-800 sm:text-base">Job Description</h2>
+      {text ? (
+        <p className="mt-3 whitespace-pre-line text-xs leading-5 text-slate-600">{text}</p>
+      ) : job.jdPdfUrl ? (
+        <p className="mt-3 text-xs leading-5 text-slate-600">The job description for this role is shared as a PDF.</p>
+      ) : (
+        <p className="mt-3 text-xs leading-5 text-slate-400">The placement cell has not added a job description for this role yet.</p>
+      )}
+      <JdDocumentButton jdPdfUrl={job.jdPdfUrl} jdFile={job.jdFile} className="mt-3" />
     </DetailCard>
   );
 }

@@ -9,9 +9,9 @@ import {
  Percent,
   CirclePlus,
   Megaphone,
-  Send,
-  
+
  } from "lucide-react";
+import { ANNOUNCEMENT_STATUS_STYLES } from "./announcementStatus";
 import { EmptyState, ErrorState, LoadingState } from "./feedback/DataStates";
 import { Link, useNavigate } from "react-router-dom";
 import { useUserRole } from "../context/useUserRole";
@@ -20,6 +20,7 @@ import {
   type AdminDashboardCardKey,
   type PlacementTrendMetric,
   useGetAdminDashboardQuery,
+  useGetAnnouncementsQuery,
 } from "../redux/api";
 import { LuminaInsights } from "./luminaInsights";
 import { StudentDashboard } from "./studentDashboard";
@@ -86,20 +87,90 @@ function buildStatCards(stats: AdminDashboard["stats"] | undefined): StatCard[] 
     .map((card) => ({ ...card, ...(CARD_STYLES[card.key] ?? DEFAULT_CARD_STYLE) }));
 }
 
-const announcements = [
-  {
-    text: "TCS Ninja Hiring registration is open",
-    date: "20 May 2025",
-  },
-  {
-    text: "Aptitude training session on 22 May",
-    date: "19 May 2025",
-  },
-  {
-    text: "Infosys drive - Shortlisting updated",
-    date: "18 May 2025",
-  },
-];
+// The dashboard lists the latest few announcements; "View All" opens the Announcements screen.
+const DASHBOARD_ANNOUNCEMENT_COUNT = 3;
+
+const formatAnnouncementDate = (value: string) =>
+  new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
+function RecentAnnouncementsCard() {
+  const navigate = useNavigate();
+  const { data, isLoading, isError, isFetching, refetch } = useGetAnnouncementsQuery({ pageSize: DASHBOARD_ANNOUNCEMENT_COUNT });
+  const items = data?.data ?? [];
+  const total = data?.pagination.total ?? 0;
+
+  return (
+    <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+        <h2 className="text-sm font-semibold text-gray-900 sm:text-base">
+          Announcements
+          {total > 0 && <span className="ml-1.5 text-xs font-medium text-gray-400">({total})</span>}
+        </h2>
+
+        {items.length > 0 && (
+          <Link to="/announcements" className="flex items-center gap-1 text-xs font-medium text-cyan-500 hover:text-cyan-600 hover:underline">
+            View All
+            <ArrowRight size={14} />
+          </Link>
+        )}
+      </div>
+
+      {isLoading ? (
+        <ul aria-busy="true" aria-label="Loading announcements">
+          {Array.from({ length: DASHBOARD_ANNOUNCEMENT_COUNT }, (_, index) => (
+            <li key={index} className="flex items-center gap-3 border-b border-gray-50 px-5 py-4 last:border-b-0">
+              <span className="h-[18px] w-[18px] shrink-0 animate-pulse rounded bg-gray-200" />
+              <span className="h-3 flex-1 animate-pulse rounded bg-gray-200" />
+              <span className="h-2.5 w-16 shrink-0 animate-pulse rounded bg-gray-100" />
+            </li>
+          ))}
+        </ul>
+      ) : isError && !data ? (
+        <ErrorState
+          size="sm"
+          title="Couldn't load announcements"
+          message="Check your connection and try again."
+          onRetry={() => void refetch()}
+          retrying={isFetching}
+        />
+      ) : items.length === 0 ? (
+        <EmptyState
+          size="sm"
+          icon={Megaphone}
+          title="No announcements yet"
+          description="Announcements you send to students will show up here."
+          action={{ label: "Create Announcement", onClick: () => navigate("/announcements") }}
+        />
+      ) : (
+        <ul>
+          {items.map((announcement) => {
+            const status = ANNOUNCEMENT_STATUS_STYLES[announcement.status];
+            return (
+              <li key={announcement.id} className="flex items-center gap-3 border-b border-gray-50 px-5 py-4 last:border-b-0">
+                <Megaphone size={18} className="shrink-0 text-gray-500" />
+
+                <p className="min-w-0 flex-1 truncate text-xs font-medium text-gray-700" title={announcement.title}>
+                  {announcement.title}
+                </p>
+
+                {/* Sent is the usual case; only other states get a tag. */}
+                {announcement.status !== "SENT" && (
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ring-1 ${status.className}`}>
+                    {status.label}
+                  </span>
+                )}
+
+                <span className="shrink-0 text-[10px] text-gray-500 sm:text-[11px]">
+                  {formatAnnouncementDate(announcement.sentAt ?? announcement.updatedAt)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 
 const chartDimensions = {
@@ -589,55 +660,7 @@ const PlacementBottomSection = ({
           {/* ANNOUNCEMENTS */}
           {/* =============================================== */}
 
-          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
-              <h2 className="text-sm font-semibold text-gray-900 sm:text-base">
-                Announcements
-              </h2>
-
-              <button className="flex items-center gap-1 text-xs font-medium text-cyan-500">
-                View All
-                <ArrowRight size={14} />
-              </button>
-            </div>
-
-            {/* Announcements */}
-            <div>
-              {announcements.map((announcement, index) => (
-                <div
-                  key={announcement.text}
-                  className={`
-                    flex
-                    items-center
-                    gap-3
-                    px-5
-                    py-4
-
-                    ${
-                      index !== announcements.length - 1
-                        ? "border-b border-gray-50"
-                        : ""
-                    }
-                  `}
-                >
-                  <Megaphone
-                    size={18}
-                    className="shrink-0 text-gray-500"
-                  />
-
-                  <p className="min-w-0 flex-1 truncate text-xs font-medium text-gray-700">
-                    {announcement.text}
-                  </p>
-
-                  <span className="shrink-0 text-[10px] text-gray-500 sm:text-[11px]">
-                    {announcement.date}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <RecentAnnouncementsCard />
 
 
           {/* =============================================== */}
@@ -703,7 +726,7 @@ const PlacementBottomSection = ({
                   hover:bg-orange-50
                 "
               >
-                <Send
+                <Megaphone
                   size={20}
                   className="text-orange-500"
                 />

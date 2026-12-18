@@ -3,6 +3,7 @@ import {
   CalendarClock,
   FileCheck2,
   HeartHandshake,
+  Megaphone,
   PartyPopper,
   Star,
   Undo2,
@@ -54,6 +55,22 @@ const NEW_JOB: NotificationTone = {
   noteText: "text-cyan-700",
   iconMotion: "motion-safe:animate-notif-wiggle",
   sparkles: true,
+  confetti: false,
+};
+
+const ANNOUNCEMENT: NotificationTone = {
+  icon: Megaphone,
+  eyebrow: "From your placement cell",
+  note: null,
+  secondary: null,
+  soft: "bg-indigo-50 text-indigo-600",
+  solid: "bg-gradient-to-br from-indigo-400 to-indigo-600 text-white shadow-indigo-500/40",
+  ring: "border-indigo-400",
+  eyebrowGradient: "from-indigo-600 via-sky-400 to-indigo-600",
+  shimmer: true,
+  noteText: "text-indigo-700",
+  iconMotion: "motion-safe:animate-notif-wiggle",
+  sparkles: false,
   confetti: false,
 };
 
@@ -154,5 +171,5 @@ export function toneOf(notification: StudentNotification): NotificationTone {
   if (notification.type === "APPLICATION_STATUS" && notification.applicationStatus) {
     return STATUS_TONES[notification.applicationStatus];
   }
-  return NEW_JOB;
+  return notification.type === "ANNOUNCEMENT" ? ANNOUNCEMENT : NEW_JOB;
 }

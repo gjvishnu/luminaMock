@@ -20,6 +20,12 @@ function Messenger() {
   );
 }
 
+const ACTION_LABELS: Record<StudentNotification["type"], string> = {
+  NEW_JOB: "View job",
+  APPLICATION_STATUS: "View my applications",
+  ANNOUNCEMENT: "Read announcement",
+};
+
 // Confetti pieces for "selected": direction, spin, colour and shape.
 const CONFETTI = [
   { tx: "-34px", ty: "-30px", rot: "-140deg", color: "bg-emerald-400", shape: "h-1.5 w-1.5 rounded-full" },
@@ -69,14 +75,14 @@ export function NotificationToast({
   onClose,
 }: {
   notification: StudentNotification;
-  /** The main action: open the job or the applications list. */
+  /** The main action: open the job, the applications list or the announcements. */
   onOpen: () => void;
   /** Go somewhere else (the tone's secondary action) and close the popup. */
   onNavigate: (to: string) => void;
   onClose: () => void;
 }) {
   const tone = toneOf(notification);
-  const actionLabel = notification.type === "NEW_JOB" ? "View job" : "View my applications";
+  const actionLabel = ACTION_LABELS[notification.type];
 
   return (
     <div

@@ -21,19 +21,20 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "material-react-toastify";
 import {
   type RecommendationMatchBandKey,
-  type RecommendedStudent,
   type RoleStudentDetailResponse,
   type RoleStudentsParams,
   type RoleStudentsResponse,
   useGetRoleRecommendationStudentQuery,
   useGetRoleRecommendationStudentsQuery,
-  useLazyGetRoleRecommendationStudentsQuery,
 } from "../redux/api";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection } from "./selection/useRowSelection";
 import { handleResumeLinkClick, isStoredResume, resumeHref } from "./student/shared/resumeFile";
 
 // Drive Students: one job role's eligible students, ranked by fit score.
@@ -150,7 +151,8 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
     ...(batch ? { batch: Number(batch) } : {}),
   };
   const { data, isLoading, isFetching, error, refetch } = useGetRoleRecommendationStudentsQuery({ ...params, page, pageSize: PAGE_SIZE });
-  const [fetchPage] = useLazyGetRoleRecommendationStudentsQuery();
+  // The file is named after the match tab, so each tab starts with nothing ticked.
+  const selection = useRowSelection(data?.data ?? [], (student) => student.studentId, band);
 
   const resetFilters = () => {
     setSearchInput("");
@@ -161,16 +163,11 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
     setPage(1);
   };
 
-  // Export: every student of the current tab and filters (all pages).
+  // Export: only the ticked students of this tab (from any page), best rank first.
   const exportToExcel = async (response: RoleStudentsResponse) => {
     setExporting(true);
     try {
-      const students: RecommendedStudent[] = [];
-      for (let next = 1, totalPages = 1; next <= totalPages; next += 1) {
-        const result = await fetchPage({ ...params, page: next, pageSize: 100 }).unwrap();
-        students.push(...result.data);
-        totalPages = result.pagination.totalPages;
-      }
+      const students = [...selection.selectedRows].sort((a, b) => a.rank - b.rank);
       const lines: ExcelRow[] = [
         ["Rank", "Register No", "Name", "Email", "Department", "Batch", "CGPA", "Backlogs", "Skills", "Match Score", "Band"],
         ...students.map((student) => [
@@ -191,6 +188,8 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
       await downloadExcel(`${role.company.name}_${role.jobRole}_${band.toLowerCase()}_match_students`, lines, {
         sheetName: "Match Students",
       });
+    } catch (exportError) {
+      toast.error(getErrorMessage(exportError, "Couldn't export students. Please try again."));
     } finally {
       setExporting(false);
     }
@@ -355,10 +354,11 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
           </div>
 
           <div className="flex items-center gap-2">
+            <SelectionSummary selection={selection} />
             <button
               type="button"
               onClick={() => void exportToExcel(data)}
-              disabled={exporting || pagination.total === 0}
+              disabled={exporting || selection.count === 0}
               className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <Download size={14} />} Export
@@ -377,6 +377,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
           <table className="w-full min-w-[1020px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-slate-600">
+                <th className="w-10 px-4 py-3"><SelectPageCheckbox selection={selection} noun="students" /></th>
                 <th className="w-12 px-4 py-3 font-semibold" title="Rank among all eligible students">#</th>
                 <th className="w-28 px-4 py-3 font-semibold">Register No.</th>
                 <th className="w-44 px-4 py-3 font-semibold">Student Name</th>
@@ -391,6 +392,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
               {data.data.length > 0 ? (
                 data.data.map((student) => (
                   <tr key={student.studentId} className="transition hover:bg-slate-50/50">
+                    <td className="px-4 py-3"><SelectRowCheckbox selection={selection} row={student} label={student.name || student.email} /></td>
                     <td className="px-4 py-3 font-semibold text-slate-600">{student.rank}</td>
                     <td className="px-4 py-3 font-medium text-slate-700">{student.registrationNumber}</td>
                     <td className="px-4 py-3">
@@ -442,7 +444,7 @@ function RoleStudents({ roleId, breadcrumb }: { roleId: string; breadcrumb: Reac
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     No students match the selected filters.
                   </td>
                 </tr>

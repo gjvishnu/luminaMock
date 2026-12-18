@@ -528,7 +528,12 @@ export type DriveRecord = {
 export type UpdateDriveRequest = Partial<Omit<CreateDriveRequest, "roles">>;
 export type UpdateDriveRoleRequest = Partial<CreateDriveRoleRequest>;
 
+/** A JD uploaded as a PDF (the file itself is downloaded from the role's jdPdfUrl). */
+export type DriveRoleJdFile = { fileName: string; fileSize: number; updatedAt: string };
+
 export type DriveDetailRole = Omit<DriveRoleRecord, "departments" | "skillIds" | "jobLocation" | "minimumCgpa" | "maximumBacklogs" | "degrees" | "jobDescription"> & {
+  /** Set when the JD was uploaded as a PDF; jdPdfUrl is then its download API. */
+  jdFile?: DriveRoleJdFile | null;
   jobLocation?: string | null;
   minimumCgpa?: number | null;
   maximumBacklogs?: number | null;
@@ -653,6 +658,8 @@ export type JobRecord = {
 export type JobDetailRecord = JobRecord & {
   jobDescription: string | null;
   jdPdfUrl: string | null;
+  /** Set when the JD was uploaded as a PDF; jdPdfUrl is then its download API. */
+  jdFile?: DriveRoleJdFile | null;
   selectionProcesses: SelectionProcess[];
   eligibility: JobRecord["eligibility"] & {
     departments: { id: string; name: string }[];
@@ -1257,7 +1264,7 @@ export type CompanyReviewsResponse = {
   viewer: { canReview: boolean; myReview: CompanyReview | null } | null;
 };
 
-export type NotificationType = "NEW_JOB" | "APPLICATION_STATUS";
+export type NotificationType = "NEW_JOB" | "APPLICATION_STATUS" | "ANNOUNCEMENT";
 
 /** A student's in-app notification (GET /api/notifications, and the socket's notification:new). */
 export type StudentNotification = {
@@ -1275,7 +1282,7 @@ export type StudentNotification = {
 
 /** Bell counts (total, newJobs, updates), plus unseenJobs: new jobs not yet seen on the Jobs
  * screen, shown as the "New update" badge on the sidebar's Jobs item. */
-export type NotificationUnread = { total: number; newJobs: number; updates: number; unseenJobs: number };
+export type NotificationUnread = { total: number; newJobs: number; updates: number; announcements: number; unseenJobs: number };
 
 export type NotificationListResponse = {
   data: StudentNotification[];
@@ -1291,14 +1298,12 @@ export type NotificationListParams = {
 };
 
 // ---------------------------------------------------------------------------
-// Announcements (Create Announcement screen). Email is the only channel sent for now.
+// Announcements (Create Announcement screen). Sent by email, as in-app notifications, or both.
 
 export type AnnouncementAudience = "ALL_STUDENTS" | "ELIGIBLE_STUDENTS" | "SELECTED_STUDENTS";
 export type AnnouncementChannel = "EMAIL" | "SMS" | "WHATSAPP" | "IN_APP";
-/** SENT: every email accepted; PARTIAL: some failed; FAILED: none sent (editable again). */
+/** SENT: every delivery worked; PARTIAL: some failed; FAILED: it reached nobody (editable again). */
 export type AnnouncementStatus = "DRAFT" | "SENT" | "PARTIAL" | "FAILED";
-
-export type AnnouncementAttachment = { id: string; fileName: string; mimeType: string; fileSize: number; createdAt: string };
 
 export type Announcement = {
   id: string;
@@ -1307,35 +1312,32 @@ export type Announcement = {
   audience: AnnouncementAudience | null;
   departmentIds: string[];
   batches: number[];
-  semesters: number[];
   channels: AnnouncementChannel[];
   status: AnnouncementStatus;
   recipientCount: number;
   emailsSent: number;
   emailsFailed: number;
+  /** Students who got it as an in-app notification. */
+  inAppSent: number;
   lastError: string | null;
   sentAt: string | null;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
-  attachments: AnnouncementAttachment[];
 };
 
 export type AnnouncementOptions = {
   audiences: { value: AnnouncementAudience; label: string; description: string }[];
   departments: { id: string; name: string }[];
   batches: number[];
-  semesters: number[];
   channels: { value: AnnouncementChannel; label: string; available: boolean }[];
   email: { configured: boolean; fromEmail: string | null; fromName: string };
-  limits: { titleMax: number; messageMax: number; maxAttachments: number; maxFileBytes: number; maxTotalBytes: number; extensions: string[] };
 };
 
 export type AnnouncementFilters = {
   audience: AnnouncementAudience;
   departmentIds?: string[];
   batches?: number[];
-  semesters?: number[];
 };
 
 export type AnnouncementInput = {
@@ -1344,13 +1346,8 @@ export type AnnouncementInput = {
   audience: AnnouncementAudience | null;
   departmentIds: string[];
   batches: number[];
-  semesters: number[];
   channels: AnnouncementChannel[];
-  /** New files, base64 encoded. */
-  attachments: { fileName: string; content: string }[];
-  /** Update only: saved attachments to keep. */
-  keepAttachmentIds?: string[];
-  /** true: send it now by email. */
+  /** true: send it now through the chosen channels. */
   send?: boolean;
 };
 
@@ -1403,6 +1400,13 @@ export const authApi = createApi({
         method: "POST",
         body: credentials,
       }),
+    }),
+    /** Emails a reset link. The answer is the same whether or not the account exists. */
+    forgotPassword: builder.mutation<{ message: string }, { email: string }>({
+      query: (body) => ({ url: "/api/users/forgot-password", method: "POST", body }),
+    }),
+    resetPassword: builder.mutation<{ message: string }, { token: string; password: string }>({
+      query: (body) => ({ url: "/api/users/reset-password", method: "POST", body }),
     }),
     logout: builder.mutation<LogoutResponse, void>({
       query: () => ({
@@ -1753,13 +1757,12 @@ export const authApi = createApi({
     }),
     /** How many students an audience reaches. */
     getAnnouncementRecipients: builder.query<{ count: number }, AnnouncementFilters>({
-      query: ({ audience, departmentIds = [], batches = [], semesters = [] }) => ({
+      query: ({ audience, departmentIds = [], batches = [] }) => ({
         url: "/api/announcements/recipients",
         params: {
           audience,
           ...(departmentIds.length ? { departmentIds: departmentIds.join(",") } : {}),
           ...(batches.length ? { batches: batches.join(",") } : {}),
-          ...(semesters.length ? { semesters: semesters.join(",") } : {}),
         },
       }),
     }),
@@ -1794,9 +1797,9 @@ export const authApi = createApi({
       query: (id) => ({ url: `/api/notifications/${id}/read`, method: "PATCH" }),
       invalidatesTags: [{ type: "Notifications", id: "LIST" }],
     }),
-    /** Marks every application update as read; new-job notifications stay until the job is opened. */
-    markAllNotificationsRead: builder.mutation<{ updated: number; unread: NotificationUnread }, void>({
-      query: () => ({ url: "/api/notifications/read-all", method: "PATCH" }),
+    /** Marks every application update, or every announcement, as read. New jobs clear on the Jobs screen. */
+    markAllNotificationsRead: builder.mutation<{ updated: number; unread: NotificationUnread }, Exclude<NotificationType, "NEW_JOB">>({
+      query: (type) => ({ url: "/api/notifications/read-all", method: "PATCH", params: { type } }),
       invalidatesTags: [{ type: "Notifications", id: "LIST" }],
     }),
     /** The Jobs screen was opened: clears the sidebar's "New update" badge and marks the new jobs in the bell as read.
@@ -1845,6 +1848,16 @@ export const authApi = createApi({
       providesTags: (_result, _error, { driveId }) => [
         { type: "Drives", id: driveId },
         { type: "Applications", id: "LIST" },
+      ],
+    }),
+    // A student withdraws their own application (APPLIED, SHORTLISTED or INTERVIEW only).
+    withdrawApplication: builder.mutation<{ id: string; status: ApplicationStatusValue; updatedAt: string }, { applicationId: string; roleId: string }>({
+      query: ({ applicationId }) => ({ url: `/api/applications/${applicationId}/withdraw`, method: "PATCH" }),
+      invalidatesTags: (_result, _error, { roleId }) => [
+        { type: "Applications", id: "LIST" },
+        { type: "Jobs", id: roleId },
+        { type: "Jobs", id: "LIST" },
+        { type: "Notifications", id: "LIST" },
       ],
     }),
     updateApplication: builder.mutation<unknown, UpdateApplicationRequest>({
@@ -1969,6 +1982,33 @@ export const authApi = createApi({
       }),
       invalidatesTags: (_result, _error, { driveId }) => [{ type: "Drives", id: "LIST" }, { type: "Drives", id: driveId }],
     }),
+    /** Adds a role's JD as a PDF (up to 5 MB), or replaces it. Clears the typed job description. */
+    uploadDriveRoleJd: builder.mutation<{ roleId: string; jdPdfUrl: string; jdFile: DriveRoleJdFile }, { driveId: string; roleId: string; file: File }>({
+      query: ({ driveId, roleId, file }) => ({
+        url: `/api/drives/${driveId}/roles/${roleId}/jd`,
+        method: "PUT",
+        params: { fileName: file.name },
+        headers: { "Content-Type": "application/pdf" },
+        body: file,
+      }),
+      invalidatesTags: (_result, _error, { driveId, roleId }) => [
+        { type: "Drives", id: "LIST" },
+        { type: "Drives", id: driveId },
+        { type: "Jobs", id: roleId },
+      ],
+    }),
+    /** Removes a role's uploaded JD PDF. */
+    deleteDriveRoleJd: builder.mutation<{ message: string }, { driveId: string; roleId: string }>({
+      query: ({ driveId, roleId }) => ({
+        url: `/api/drives/${driveId}/roles/${roleId}/jd`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (_result, _error, { driveId, roleId }) => [
+        { type: "Drives", id: "LIST" },
+        { type: "Drives", id: driveId },
+        { type: "Jobs", id: roleId },
+      ],
+    }),
     /** Detonator (admin only): deletes every record of one table. */
     detonate: builder.mutation<DetonateResponse, DetonatorTarget>({
       query: (target) => ({ url: `/api/detonator/${target}`, method: "DELETE" }),
@@ -2091,6 +2131,8 @@ export const {
   useMarkAllNotificationsReadMutation,
   useMarkJobsSeenMutation,
   useLoginMutation,
+  useForgotPasswordMutation,
+  useResetPasswordMutation,
   useLogoutMutation,
   useGetUsersQuery,
   useLazyGetUsersQuery,
@@ -2154,6 +2196,7 @@ export const {
   useGetDriveOverviewQuery,
   useGetDriveStudentsQuery,
   useUpdateApplicationMutation,
+  useWithdrawApplicationMutation,
   useGetJobsQuery,
   useGetJobQuery,
   useGetApplicationsQuery,
@@ -2167,6 +2210,8 @@ export const {
   useAddDriveRoleMutation,
   useUpdateDriveRoleMutation,
   useDeleteDriveRoleMutation,
+  useUploadDriveRoleJdMutation,
+  useDeleteDriveRoleJdMutation,
   useDetonateMutation,
   useDetonateEverythingMutation,
   useBulkCreateUsersMutation,

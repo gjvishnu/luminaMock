@@ -3,10 +3,11 @@ import type { StudentNotification } from "../../redux/api";
 /** The bell's list query. The socket patches this cache entry, so both must use the same args. */
 export const BELL_QUERY = { pageSize: 30 } as const;
 
-/** Where a notification leads: the job, or the student's applications list (which shows the
- * live status). The single-application route still reads mock data, so it is not used. */
+/** Where a notification leads: the job, the Announcements screen, or the student's
+ * applications list (which shows the live status). The single-application route still reads mock data, so it is not used. */
 export function notificationLink(notification: StudentNotification) {
   if (notification.type === "APPLICATION_STATUS") return "/applications";
+  if (notification.type === "ANNOUNCEMENT") return "/announcements";
   return notification.driveRoleId ? `/jobs/${notification.driveRoleId}` : "/jobs";
 }
 
