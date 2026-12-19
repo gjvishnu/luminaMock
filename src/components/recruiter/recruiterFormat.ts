@@ -30,12 +30,8 @@ export const APPLICATION_STATUS_BARS: Record<RecruiterApplicationStatus, string>
   REJECTED: "bg-rose-400",
 };
 
-/** What a recruiter can set, with the action wording. */
-export const RECRUITER_ACTIONS: { status: RecruiterStatusUpdate; label: string }[] = [
-  { status: "SHORTLISTED", label: "Shortlist" },
-  { status: "SELECTED", label: "Select" },
-  { status: "REJECTED", label: "Reject" },
-];
+/** The statuses a recruiter can set. */
+export const RECRUITER_STATUS_OPTIONS: RecruiterStatusUpdate[] = ["SHORTLISTED", "SELECTED", "REJECTED"];
 
 export const DRIVE_STATUS_LABELS: Record<DriveStatus, string> = {
   DRAFT: "Draft",

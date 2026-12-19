@@ -9,7 +9,8 @@ import {
 import { BELL_QUERY, notificationLink, timeAgo } from "./notificationHelpers";
 import { NotificationIcon } from "./notificationUi";
 
-// The student's bell: unread badge and dropdown, in three sections.
+// The student's bell: unread badge and dropdown. One list, newest first: everything
+// unread under "New", then what has been read under "Earlier". What marks each type as read:
 // - Announcements: read when the student opens the Announcements screen, or with "Mark all as read".
 // - New jobs for you: read when the student opens the Jobs screen or the job.
 // - Application updates: read when clicked, or with "Mark all as read".
@@ -18,12 +19,21 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
   const navigate = useNavigate();
   const { data, isLoading, isError, refetch } = useGetNotificationsQuery(BELL_QUERY);
   const [markRead] = useMarkNotificationReadMutation();
-  const [markAllRead, { isLoading: markingAll }] = useMarkAllNotificationsReadMutation();
+  const [markAnnouncementsRead, { isLoading: markingAnnouncements }] = useMarkAllNotificationsReadMutation();
+  const [markUpdatesRead, { isLoading: markingUpdates }] = useMarkAllNotificationsReadMutation();
 
   const unread = data?.unread.total ?? 0;
-  const jobs = data?.data.filter((notification) => notification.type === "NEW_JOB") ?? [];
-  const announcements = data?.data.filter((notification) => notification.type === "ANNOUNCEMENT") ?? [];
-  const updates = data?.data.filter((notification) => notification.type === "APPLICATION_STATUS") ?? [];
+  const newestFirst = [...(data?.data ?? [])].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const fresh = newestFirst.filter(({ read }) => !read);
+  const earlier = newestFirst.filter(({ read }) => read);
+
+  // Job notifications are left out: opening the Jobs screen clears those.
+  const canMarkAll = data !== undefined && data.unread.announcements + data.unread.updates > 0;
+  const markEverythingRead = () => {
+    if (!data) return;
+    if (data.unread.announcements > 0) void markAnnouncementsRead("ANNOUNCEMENT");
+    if (data.unread.updates > 0) void markUpdatesRead("APPLICATION_STATUS");
+  };
 
   const openNotification = (notification: StudentNotification) => {
     onClose();
@@ -84,29 +94,20 @@ export function NotificationBell({ open, onToggle, onClose }: { open: boolean; o
               </div>
             ) : (
               <>
-                {announcements.length > 0 && (
+                {fresh.length > 0 && (
                   <Section
-                    title="Announcements"
-                    action={<MarkAllRead disabled={markingAll || data.unread.announcements === 0} onClick={() => void markAllRead("ANNOUNCEMENT")} />}
+                    title="New"
+                    hint={data.unread.newJobs > 0 ? "Opening Jobs clears job alerts" : undefined}
+                    action={canMarkAll && <MarkAllRead disabled={markingAnnouncements || markingUpdates} onClick={markEverythingRead} />}
                   >
-                    {announcements.map((notification) => (
+                    {fresh.map((notification) => (
                       <Item key={notification.id} notification={notification} onOpen={() => openNotification(notification)} />
                     ))}
                   </Section>
                 )}
-                {jobs.length > 0 && (
-                  <Section title="New jobs for you" hint={data.unread.newJobs > 0 ? "Opening Jobs clears these" : undefined}>
-                    {jobs.map((notification) => (
-                      <Item key={notification.id} notification={notification} onOpen={() => openNotification(notification)} />
-                    ))}
-                  </Section>
-                )}
-                {updates.length > 0 && (
-                  <Section
-                    title="Application updates"
-                    action={<MarkAllRead disabled={markingAll || data.unread.updates === 0} onClick={() => void markAllRead("APPLICATION_STATUS")} />}
-                  >
-                    {updates.map((notification) => (
+                {earlier.length > 0 && (
+                  <Section title="Earlier">
+                    {earlier.map((notification) => (
                       <Item key={notification.id} notification={notification} onOpen={() => openNotification(notification)} />
                     ))}
                   </Section>

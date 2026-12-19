@@ -48,10 +48,11 @@ export function AiBrainOffline({
   );
 }
 
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
 
 /** Banner for when the AI model is out of service but the page can still show facts. */
 export function AiOfflineBanner({
+  title = "Lumina AI is out of service",
   message,
   retryAt,
   error,
@@ -59,6 +60,7 @@ export function AiOfflineBanner({
   retrying,
   compact = false,
 }: {
+  title?: string;
   message: string;
   retryAt: string | null;
   error?: string | null;
@@ -70,7 +72,7 @@ export function AiOfflineBanner({
     <div role="status" className={`flex items-center gap-3 rounded-lg border border-violet-100 bg-gradient-to-r from-violet-50/80 to-white ${compact ? "px-3 py-2" : "p-3"}`} title={error ?? undefined}>
       <AiBrainOffline size="sm" />
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold text-slate-800 sm:text-xs">Lumina AI is out of service</p>
+        <p className="text-[11px] font-semibold text-slate-800 sm:text-xs">{title}</p>
         <p className="mt-0.5 text-[10px] leading-4 text-slate-500 sm:text-[11px]">
           {message}
           {retryAt && ` Retrying automatically at ${timeOf(retryAt)}.`}

@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { ArrowLeft, Building2, CalendarDays, Clock3, FileText, GraduationCap, MapPin, Search, SearchX, Users, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock3, FileText, GraduationCap, MapPin, Search, SearchX, Users, X } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import {
   type RecruiterApplicant,
-  type RecruiterApplicantGroup,
   type RecruiterApplicationStatus,
   useGetRecruiterRoleApplicantsQuery,
 } from "../../redux/api";
@@ -18,21 +17,14 @@ import {
   initialsOf,
   plural,
 } from "./recruiterFormat";
-import { ApplicationStatusActions, ApplicationStatusBadge, DriveStatusBadge, RecruiterLoadError } from "./recruiterUi";
+import { ApplicationStatusSelect, DriveStatusBadge, RecruiterLoadError } from "./recruiterUi";
 
-// Filter keys: a department id or batch year, or NONE for "No department" / "Not added".
-const NONE = "none";
-const departmentKey = (applicant: RecruiterApplicant) => applicant.student.department?.id ?? NONE;
-const batchKey = (applicant: RecruiterApplicant) => (applicant.student.batch === null ? NONE : String(applicant.student.batch));
-
-// One job role's applicants: counts by status, department and batch, and the list, where
-// each application can be shortlisted, selected or rejected.
+// One job role's applicants: counts by status, and the list, where each application can be
+// shortlisted, selected or rejected.
 export function RecruiterApplicants() {
   const { roleId = "" } = useParams();
   const { data, isLoading, isFetching, error, refetch } = useGetRecruiterRoleApplicantsQuery(roleId, { skip: !roleId, refetchOnMountOrArgChange: true });
   const [status, setStatus] = useState<RecruiterApplicationStatus | "">("");
-  const [department, setDepartment] = useState("");
-  const [batch, setBatch] = useState("");
   const [search, setSearch] = useState("");
 
   if (isLoading) return <LoadingState label="Loading applicants..." />;
@@ -52,19 +44,15 @@ export function RecruiterApplicants() {
     );
   }
 
-  const { role, summary, byDepartment, byBatch } = data;
+  const { role, summary } = data;
   const query = search.trim().toLowerCase();
   const applicants = data.applicants.filter((applicant) =>
     (!status || applicant.status === status) &&
-    (!department || departmentKey(applicant) === department) &&
-    (!batch || batchKey(applicant) === batch) &&
     (!query || [applicant.student.name ?? "", applicant.student.registrationNumber, applicant.student.email].some((text) => text.toLowerCase().includes(query))),
   );
-  const hasFilters = Boolean(status || department || batch || query);
+  const hasFilters = Boolean(status || query);
   const clearFilters = () => {
     setStatus("");
-    setDepartment("");
-    setBatch("");
     setSearch("");
   };
 
@@ -108,25 +96,6 @@ export function RecruiterApplicants() {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <BreakdownCard
-              title="By Department"
-              icon={Building2}
-              groups={byDepartment.map((group) => ({ ...group, key: group.departmentId ?? NONE }))}
-              total={summary.total}
-              selected={department}
-              onSelect={(key) => setDepartment(department === key ? "" : key)}
-            />
-            <BreakdownCard
-              title="By Batch (Graduation Year)"
-              icon={GraduationCap}
-              groups={byBatch.map((group) => ({ ...group, key: group.batch === null ? NONE : String(group.batch) }))}
-              total={summary.total}
-              selected={batch}
-              onSelect={(key) => setBatch(batch === key ? "" : key)}
-            />
-          </div>
-
           <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <div className="flex flex-col gap-3 border-b border-gray-100 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -183,52 +152,6 @@ function StatusChip({ label, count, active, onClick }: { label: string; count: n
   );
 }
 
-// Applicants grouped by department or batch. A row filters the list below.
-function BreakdownCard({ title, icon: Icon, groups, total, selected, onSelect }: {
-  title: string;
-  icon: typeof Building2;
-  groups: (RecruiterApplicantGroup & { key: string })[];
-  total: number;
-  selected: string;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600"><Icon size={15} /></span>
-        <h2 className="text-sm font-bold text-gray-900">{title}</h2>
-      </div>
-      <ul className="space-y-1">
-        {groups.map((group) => {
-          const active = selected === group.key;
-          return (
-            <li key={group.key}>
-              <button
-                type="button"
-                aria-pressed={active}
-                onClick={() => onSelect(group.key)}
-                className={`w-full rounded-lg px-2.5 py-2 text-left transition ${active ? "bg-cyan-50 ring-1 ring-cyan-200" : "hover:bg-gray-50"}`}
-              >
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className={`truncate font-medium ${active ? "text-cyan-700" : "text-gray-700"}`}>{group.label}</span>
-                  <span className="shrink-0 text-[11px] text-gray-500">
-                    <span className="font-semibold text-gray-900">{group.total}</span>
-                    {group.statusCounts.SHORTLISTED > 0 && <> · {group.statusCounts.SHORTLISTED} shortlisted</>}
-                    {group.statusCounts.SELECTED > 0 && <> · {group.statusCounts.SELECTED} selected</>}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
-                  <span className="block h-full rounded-full bg-cyan-500" style={{ width: `${(group.total / total) * 100}%` }} />
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 function ApplicantTable({ applicants, jobRole, onClear }: { applicants: RecruiterApplicant[]; jobRole: string; onClear: () => void }) {
   if (applicants.length === 0) {
     return <EmptyState icon={SearchX} title="No applicants match" description="Try a different search or filter." action={{ label: "Clear filters", onClick: onClear }} size="sm" />;
@@ -236,7 +159,7 @@ function ApplicantTable({ applicants, jobRole, onClear }: { applicants: Recruite
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full min-w-[960px] text-left text-xs text-gray-600">
+      <table className="w-full min-w-[820px] text-left text-xs text-gray-600">
         <thead className="border-b border-gray-200 bg-gray-50 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
           <tr>
             <th className="p-3 pl-4">Student</th>
@@ -246,7 +169,7 @@ function ApplicantTable({ applicants, jobRole, onClear }: { applicants: Recruite
             <th className="p-3">Backlogs</th>
             <th className="p-3">Applied On</th>
             <th className="p-3">Status</th>
-            <th className="p-3">Update Status</th>
+            <th className="p-3">Profile</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
@@ -270,18 +193,15 @@ function ApplicantTable({ applicants, jobRole, onClear }: { applicants: Recruite
                 <td className="p-3">{student.backlogs ?? "—"}</td>
                 <td className="p-3 whitespace-nowrap">{formatDay(applicant.appliedAt)}</td>
                 <td className="p-3">
-                  <ApplicationStatusBadge status={applicant.status} />
+                  <ApplicationStatusSelect applicationId={applicant.id} status={applicant.status} studentName={name} jobRole={jobRole} />
                   {applicant.status === "REJECTED" && applicant.rejectionReason && (
                     <p className="mt-1 max-w-[180px] truncate text-[10px] text-gray-500" title={applicant.rejectionReason}>{applicant.rejectionReason}</p>
                   )}
                 </td>
                 <td className="p-3">
-                  <div className="flex items-center gap-2">
-                    <ApplicationStatusActions applicationId={applicant.id} status={applicant.status} studentName={name} jobRole={jobRole} compact />
-                    <Link to={`/recruiter/students/${student.id}`} title="View profile" aria-label={`Open profile of ${name}`} className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-cyan-50 hover:text-cyan-700">
-                      <FileText size={14} />
-                    </Link>
-                  </div>
+                  <Link to={`/recruiter/students/${student.id}`} title="View profile" aria-label={`Open profile of ${name}`} className="flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 text-gray-500 hover:bg-cyan-50 hover:text-cyan-700">
+                    <FileText size={14} />
+                  </Link>
                 </td>
               </tr>
             );

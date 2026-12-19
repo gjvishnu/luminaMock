@@ -23,7 +23,7 @@ import { EmptyState, LoadingState } from "../feedback/DataStates";
 import { PdfPreviewModal } from "../student/shared/PdfPreviewModal";
 import { formatFileSize } from "../student/shared/pdfFile";
 import { formatDate, formatDay, initialsOf } from "./recruiterFormat";
-import { ApplicationStatusActions, ApplicationStatusBadge, RecruiterLoadError } from "./recruiterUi";
+import { ApplicationStatusSelect, RecruiterLoadError } from "./recruiterUi";
 
 type Student = RecruiterStudentResponse["student"];
 
@@ -86,8 +86,7 @@ export function RecruiterStudentProfile() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <ApplicationStatusBadge status={application.status} />
-                <ApplicationStatusActions applicationId={application.id} status={application.status} studentName={name} jobRole={application.role.jobRole} />
+                <ApplicationStatusSelect applicationId={application.id} status={application.status} studentName={name} jobRole={application.role.jobRole} />
               </div>
             </li>
           ))}

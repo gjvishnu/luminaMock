@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Building2, CalendarDays, ChevronRight, Clock3, LoaderCircle, MapPin, Users, X, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { ArrowRight, Building2, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, LoaderCircle, MapPin, Users, X, type LucideIcon } from "lucide-react";
 import { toast } from "material-react-toastify";
 import { Link } from "react-router-dom";
 import {
@@ -19,7 +20,7 @@ import {
   APPLICATION_STATUS_STYLES,
   DRIVE_STATUS_LABELS,
   DRIVE_STATUS_STYLES,
-  RECRUITER_ACTIONS,
+  RECRUITER_STATUS_OPTIONS,
   formatDate,
   formatJobType,
   plural,
@@ -180,54 +181,165 @@ function RoleCount({ label, value, tone = "text-gray-900" }: { label: string; va
   );
 }
 
+const STATUS_MENU_WIDTH = 176;
+const STATUS_MENU_HEIGHT = 150;
+
 /**
- * Shortlist / Select / Reject for one application. Each change asks for confirmation,
- * because the student is notified straight away. Reject takes an optional reason.
+ * An application's status as a coloured badge that opens a menu to change it (Shortlisted /
+ * Selected / Rejected). Each change asks for confirmation, because the student is notified
+ * straight away. Reject takes an optional reason.
  */
-export function ApplicationStatusActions({ applicationId, status, studentName, jobRole, compact = false }: {
+export function ApplicationStatusSelect({ applicationId, status, studentName, jobRole }: {
   applicationId: string;
   status: RecruiterApplicationStatus;
   studentName: string;
   jobRole: string;
-  compact?: boolean;
 }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
   const [pending, setPending] = useState<RecruiterStatusUpdate | null>(null);
+
+  const closeMenu = useCallback(() => setMenuPosition(null), []);
+  const closeDialog = useCallback(() => {
+    setPending(null);
+    triggerRef.current?.focus();
+  }, []);
+
+  // The menu is placed on the page itself, so the scrolling table cannot cut it off. It opens
+  // upwards when there is no room below.
+  const toggleMenu = () => {
+    if (menuPosition || !triggerRef.current) return closeMenu();
+    const rect = triggerRef.current.getBoundingClientRect();
+    const below = rect.bottom + 4;
+    setMenuPosition({
+      top: below + STATUS_MENU_HEIGHT > window.innerHeight ? Math.max(8, rect.top - 4 - STATUS_MENU_HEIGHT) : below,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - STATUS_MENU_WIDTH - 8)),
+    });
+  };
 
   return (
     <>
-      <div className="inline-flex overflow-hidden rounded-lg border border-gray-200 bg-white" role="group" aria-label={`Update status for ${studentName}`}>
-        {RECRUITER_ACTIONS.map((action, index) => {
-          const current = action.status === status;
-          return (
-            <button
-              key={action.status}
-              type="button"
-              disabled={current}
-              aria-pressed={current}
-              onClick={() => setPending(action.status)}
-              title={current ? `Already ${APPLICATION_STATUS_LABELS[action.status].toLowerCase()}` : `${action.label} ${studentName}`}
-              className={`${compact ? "px-2 py-1 text-[10px]" : "px-3 py-1.5 text-[11px]"} font-semibold transition ${index > 0 ? "border-l border-gray-200" : ""} ${current ? `${APPLICATION_STATUS_STYLES[action.status]} cursor-default` : "text-gray-600 hover:bg-cyan-50 hover:text-cyan-700"}`}
-            >
-              {action.label}
-            </button>
-          );
-        })}
-      </div>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={menuPosition !== null}
+        aria-label={`Status of ${studentName}: ${APPLICATION_STATUS_LABELS[status]}. Change status`}
+        onClick={toggleMenu}
+        className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-2.5 pr-2 text-[11px] font-semibold ring-1 ring-inset ring-current/20 transition hover:ring-current/50 ${APPLICATION_STATUS_STYLES[status]}`}
+      >
+        <span className={`h-1.5 w-1.5 rounded-full ${APPLICATION_STATUS_BARS[status]}`} />
+        {APPLICATION_STATUS_LABELS[status]}
+        <ChevronDown size={13} className={`transition-transform ${menuPosition ? "rotate-180" : ""}`} />
+      </button>
+      {menuPosition && (
+        <StatusMenu
+          position={menuPosition}
+          current={status}
+          studentName={studentName}
+          triggerRef={triggerRef}
+          onClose={closeMenu}
+          onSelect={(next) => {
+            closeMenu();
+            setPending(next);
+          }}
+        />
+      )}
       {pending && (
         <StatusChangeDialog
           applicationId={applicationId}
+          currentStatus={status}
           status={pending}
           studentName={studentName}
           jobRole={jobRole}
-          onClose={() => setPending(null)}
+          onClose={closeDialog}
         />
       )}
     </>
   );
 }
 
-function StatusChangeDialog({ applicationId, status, studentName, jobRole, onClose }: {
+function StatusMenu({ position, current, studentName, triggerRef, onClose, onSelect }: {
+  position: { top: number; left: number };
+  current: RecruiterApplicationStatus;
+  studentName: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onSelect: (status: RecruiterStatusUpdate) => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) onClose();
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose, triggerRef]);
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      onClose();
+      triggerRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={`Change status of ${studentName}`}
+      onKeyDown={handleKeyDown}
+      style={{ ...position, width: STATUS_MENU_WIDTH }}
+      className="fixed z-[60] rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl"
+    >
+      <p className="px-2 pb-1 pt-0.5 text-[10px] font-semibold text-gray-500">Change status to</p>
+      {RECRUITER_STATUS_OPTIONS.map((option) => {
+        const isCurrent = option === current;
+        return (
+          <button
+            key={option}
+            type="button"
+            role="menuitemradio"
+            aria-checked={isCurrent}
+            disabled={isCurrent}
+            onClick={() => onSelect(option)}
+            className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 outline-none transition hover:bg-gray-50 focus-visible:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            <ApplicationStatusBadge status={option} />
+            {isCurrent && <Check size={14} className="text-gray-500" />}
+          </button>
+        );
+      })}
+    </div>,
+    document.body,
+  );
+}
+
+const CONFIRM_BUTTON_STYLES: Record<RecruiterStatusUpdate, string> = {
+  SHORTLISTED: "bg-cyan-600 hover:bg-cyan-700",
+  SELECTED: "bg-emerald-600 hover:bg-emerald-700",
+  REJECTED: "bg-rose-600 hover:bg-rose-700",
+};
+
+function StatusChangeDialog({ applicationId, currentStatus, status, studentName, jobRole, onClose }: {
   applicationId: string;
+  currentStatus: RecruiterApplicationStatus;
   status: RecruiterStatusUpdate;
   studentName: string;
   jobRole: string;
@@ -269,14 +381,21 @@ function StatusChangeDialog({ applicationId, status, studentName, jobRole, onClo
           <div>
             <h2 id="status-change-title" className="text-base font-bold text-slate-900">Mark as {label}?</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              <span className="font-semibold text-slate-700">{studentName}</span> · {jobRole}. The student will see the new status on their dashboard and get a notification.
+              <span className="font-semibold text-slate-700">{studentName}</span> · {jobRole}
             </p>
           </div>
           <button type="button" onClick={onClose} disabled={isLoading} aria-label="Close" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={18} /></button>
         </div>
 
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-slate-50 px-3.5 py-3">
+          <ApplicationStatusBadge status={currentStatus} />
+          <ArrowRight size={14} className="text-slate-400" aria-label="to" />
+          <ApplicationStatusBadge status={status} />
+        </div>
+        <p className="mt-3 text-xs leading-5 text-slate-500">The student will see the new status on their dashboard and get a notification.</p>
+
         {status === "REJECTED" && (
-          <label className="mt-5 block">
+          <label className="mt-4 block">
             <span className="text-xs font-semibold text-slate-700">Reason <span className="font-normal text-slate-400">(optional, shown to the student)</span></span>
             <textarea
               value={reason}
@@ -293,8 +412,8 @@ function StatusChangeDialog({ applicationId, status, studentName, jobRole, onClo
         {error && <p role="alert" className="mt-4 rounded-lg border border-rose-100 bg-rose-50 p-3 text-xs font-medium text-rose-600">{error}</p>}
 
         <div className="mt-6 flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={isLoading} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
-          <button type="submit" disabled={isLoading} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${status === "REJECTED" ? "bg-rose-500 hover:bg-rose-600" : "bg-cyan-500 hover:bg-cyan-600"}`}>
+          <button type="button" autoFocus onClick={onClose} disabled={isLoading} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+          <button type="submit" disabled={isLoading} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${CONFIRM_BUTTON_STYLES[status]}`}>
             {isLoading && <LoaderCircle size={14} className="animate-spin" />}
             {isLoading ? "Saving..." : `Mark as ${label}`}
           </button>

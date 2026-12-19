@@ -1225,26 +1225,45 @@ export type StudentDashboardParams = {
 /** A sentence shown as `message` followed by `highlight` in bold. */
 export type InsightSentence = { message: string; highlight: string };
 
+/** source: "ai" when the model wrote the text, "rules" for the standard wording. */
+export type InsightPoint = { key: string; text: string; source: "ai" | "rules" };
+
+export type MissingSkill = {
+  id: string;
+  name: string;
+  /** Active jobs for the student's department and batch that ask for it. */
+  jobs: number;
+  roles: { jobRole: string; company: string }[];
+  /** One of the student's projects uses it, so it only has to be added to the profile. */
+  inProject: boolean;
+};
+
 export type StudentAiInsightsResponse = {
   generatedAt: string;
   /** offline: the AI model is out of service until retryAt; standard advice is shown until it is ready. */
   ai: { status: "ready" | "generating" | "offline" | "failed" | "none"; model: string; error: string | null; retryAt: string | null };
   eligibility: InsightSentence & { eligible: number; total: number; notApplied: number };
-  skillImprovement: InsightSentence & { kind: "unlock" | "match" | "none"; skill: { id: string; name: string } | null; jobs: number };
-  missingSkills: InsightSentence & { skills: { id: string; name: string; jobs: number }[]; jobs: number };
-  stats: { placementReadiness: number; coreSkillsReady: number; inDemandSkills: number; dailyPrepMinutes: number; dailyPrepReason: string };
+  skillImprovement: InsightSentence & { kind: "unlock" | "match" | "none"; skill: { id: string; name: string } | null; jobs: number; inProject: boolean };
+  missingSkills: InsightSentence & { skills: MissingSkill[]; jobs: number; relevantJobs: number };
   nextBestAction: {
-    type: "APPLY_CLOSING_SOON" | "COMPLETE_PROFILE" | "UPLOAD_RESUME" | "APPLY_ELIGIBLE" | "LEARN_SKILL" | "ADD_PROJECT" | "ADD_INTERNSHIP" | "PREPARE";
+    type:
+      | "APPLY_CLOSING_SOON"
+      | "COMPLETE_PROFILE"
+      | "UPLOAD_RESUME"
+      | "ADD_PROJECT_SKILL"
+      | "APPLY_ELIGIBLE"
+      | "LEARN_SKILL"
+      | "ADD_PROJECT"
+      | "ADD_INTERNSHIP"
+      | "PREPARE";
     action: string;
     outcome: string;
     detail: string;
     source: "ai" | "rules";
     target: { type: "job"; jobId: string } | { type: "jobs" } | { type: "profile" };
   };
-  cgpa: { tone: "positive" | "warning"; message: string };
-  helping: string;
-  holdingBack: string;
-  offerTip: { text: string; source: "ai" | "rules" };
+  /** Up to 3 points each. */
+  sections: Record<"strengths" | "negatives" | "risks" | "improvements" | "todo" | "expectations", InsightPoint[]>;
 };
 
 export type StudentDashboardResponse = {

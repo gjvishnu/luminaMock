@@ -1,7 +1,21 @@
-import { AlertTriangle, ArrowRight, BrainCircuit, CheckCircle2, LoaderCircle, Sparkles, Target, TrendingUp } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useId, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  BrainCircuit,
+  BriefcaseBusiness,
+  ChevronRight,
+  ListChecks,
+  LoaderCircle,
+  type LucideIcon,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  TrendingUp,
+} from "lucide-react";
+import {
+  type InsightPoint,
   type InsightSentence,
+  type MissingSkill,
   type StudentAiInsightsResponse,
   useGetStudentAiInsightsQuery,
   useLazyGetStudentAiInsightsQuery,
@@ -9,12 +23,13 @@ import {
 import { AiBrainOffline, AiOfflineBanner, AiOfflineChip } from "../../feedback/AiBrainOffline";
 import { ErrorState } from "../../feedback/DataStates";
 import { aiApiErrorMessage, useAiPolling } from "../../feedback/useAiPolling";
+import { MissingSkillsDialog } from "./MissingSkillsDialog";
 
 // "Lumina's AI Insights" on the student dashboard (GET /api/students/dashboard/insights).
-// The facts come from the database; the next-step detail and the offer tip are written by
-// the AI model, with standard advice shown until it answers or while it is out of service.
+// Every fact comes from the database. The AI model rewrites the points as personal advice;
+// until it answers, or while it is out of service, the same points have standard wording.
 
-type NextBestAction = StudentAiInsightsResponse["nextBestAction"];
+type SectionName = keyof StudentAiInsightsResponse["sections"];
 
 const cardClass =
   "rounded-2xl border shadow-sm relative min-w-0 overflow-hidden border-cyan-200 bg-gradient-to-br from-white via-white to-cyan-50/80 p-4 shadow-md shadow-cyan-100/70 ring-1 ring-cyan-100 sm:p-5 xl:h-full";
@@ -25,24 +40,118 @@ const SENTENCE_CARDS = [
   { key: "missingSkills", label: "Missing Skills", box: "border-rose-100 bg-rose-50/60", title: "text-rose-600", bold: "text-rose-600" },
 ] as const;
 
-function actionLink(target: NextBestAction["target"]) {
-  if (target.type === "job") return { to: `/jobs/${target.jobId}`, label: "View job" };
-  if (target.type === "jobs") return { to: "/jobs", label: "Browse jobs" };
-  return { to: "/profile/edit", label: "Update profile" };
-}
+type Section = { key: SectionName; label: string; icon: LucideIcon; box: string; hover: string; title: string; iconColor: string; dot: string; empty: string };
+
+// First how the profile looks today, then what to do about it.
+const SECTIONS: Section[] = [
+  {
+    key: "strengths", label: "Strengths", icon: ThumbsUp,
+    box: "border-emerald-200/70 bg-emerald-50", hover: "hover:bg-emerald-100/60", title: "text-emerald-950", iconColor: "text-emerald-600", dot: "bg-emerald-500",
+    empty: "Add your CGPA, skills and projects, and Lumina will point out what works in your favour.",
+  },
+  {
+    key: "negatives", label: "Negatives", icon: ThumbsDown,
+    box: "border-rose-200/70 bg-rose-50", hover: "hover:bg-rose-100/60", title: "text-rose-950", iconColor: "text-rose-600", dot: "bg-rose-500",
+    empty: "Nothing is holding your profile back right now.",
+  },
+  {
+    key: "risks", label: "Risks", icon: AlertTriangle,
+    box: "border-orange-200/70 bg-orange-50", hover: "hover:bg-orange-100/60", title: "text-orange-950", iconColor: "text-orange-600", dot: "bg-orange-500",
+    empty: "No risks to watch right now.",
+  },
+  {
+    key: "todo", label: "Things to do", icon: ListChecks,
+    box: "border-teal-200/70 bg-teal-50", hover: "hover:bg-teal-100/60", title: "text-teal-950", iconColor: "text-teal-600", dot: "bg-teal-500",
+    empty: "You're up to date. Check back when new drives open.",
+  },
+  {
+    key: "improvements", label: "Things to improve", icon: TrendingUp,
+    box: "border-blue-200/70 bg-blue-50", hover: "hover:bg-blue-100/60", title: "text-blue-950", iconColor: "text-blue-600", dot: "bg-blue-500",
+    empty: "Your profile covers what the active jobs ask for.",
+  },
+  {
+    key: "expectations", label: "What they expect", icon: BriefcaseBusiness,
+    box: "border-violet-200/70 bg-violet-50", hover: "hover:bg-violet-100/60", title: "text-violet-950", iconColor: "text-violet-600", dot: "bg-violet-500",
+    empty: "This fills in when a drive opens for your department and batch.",
+  },
+];
 
 function Sentence({ sentence, bold }: { sentence: InsightSentence; bold: string }) {
   return (
-    <p className="mt-1.5 text-[10px] leading-4 text-slate-700">
+    <p className="mt-1 text-xs leading-[1.125rem] text-slate-700">
       {sentence.message}
       {sentence.highlight && <span className={`font-bold ${bold}`}>{sentence.highlight}</span>}
     </p>
   );
 }
 
-function AiSourceMark({ source, className = "" }: { source: "ai" | "rules"; className?: string }) {
-  if (source !== "ai") return null;
-  return <Sparkles size={10} className={`shrink-0 text-violet-500 ${className}`} aria-label="Written by Lumina AI" />;
+/** "Show missed skills": opens the list of every missing skill and the jobs that ask for it. */
+function MissingSkillsButton({ skills }: { skills: MissingSkill[] }) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  }, []);
+  if (skills.length === 0) return null;
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 shadow-xs transition hover:border-rose-300 hover:bg-rose-50"
+      >
+        Show missed skills ({skills.length}) <ChevronRight size={13} />
+      </button>
+      {open && <MissingSkillsDialog skills={skills} onClose={close} />}
+    </>
+  );
+}
+
+/** One list as a coloured row: its title and first point, and every point once opened. */
+function SectionRow({ section, points, writing, defaultOpen }: { section: Section; points: InsightPoint[]; writing: boolean; defaultOpen: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const listId = useId();
+  const Icon = section.icon;
+  const pulse = (point: InsightPoint) => (writing && point.source === "rules" ? "motion-safe:animate-pulse" : "");
+  const rowClass = "flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] leading-5";
+
+  if (points.length === 0) {
+    return (
+      <div className={`rounded-xl border ${section.box} ${rowClass}`}>
+        <Icon size={18} className={`shrink-0 ${section.iconColor}`} />
+        <p className="min-w-0 flex-1 text-slate-600">
+          <span className={`font-bold ${section.title}`}>{section.label}:</span> {section.empty}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`overflow-hidden rounded-xl border ${section.box}`}>
+      <h3>
+        <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)} className={`${rowClass} transition ${section.hover}`}>
+          <Icon size={18} className={`shrink-0 ${section.iconColor}`} />
+          <span className="line-clamp-2 min-w-0 flex-1 break-words text-slate-700 sm:line-clamp-1">
+            <span className={`font-bold ${section.title}`}>{section.label}{!open && ":"}</span>
+            {!open && <span className={pulse(points[0])}> {points[0].text}</span>}
+          </span>
+          <ChevronRight size={17} className={`shrink-0 transition-transform ${section.iconColor} ${open ? "rotate-90" : ""}`} />
+        </button>
+      </h3>
+      <ul id={listId} hidden={!open} className="space-y-1.5 pb-3 pl-[2.875rem] pr-4">
+        {points.map((point) => (
+          <li key={point.key} className="flex items-start gap-2 text-[13px] leading-5 text-slate-700">
+            <span className={`mt-2 h-1 w-1 shrink-0 rounded-full ${section.dot}`} />
+            <span className={`min-w-0 flex-1 break-words ${pulse(point)}`}>{point.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function Header({ right }: { right: React.ReactNode }) {
@@ -53,7 +162,7 @@ function Header({ right }: { right: React.ReactNode }) {
           <Sparkles size={15} />
           <span className="text-[15px] font-bold uppercase tracking-wide">Lumina&apos;s AI Insights</span>
         </div>
-        <p className="mt-1 text-[10px] leading-4 text-slate-500">Small improvements that can help you convert more applications into offers.</p>
+        <p className="mt-1 text-[11px] leading-4 text-slate-500">Based on your profile and the jobs open on campus today.</p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 px-2 py-1 text-[9px] font-bold text-cyan-700">
@@ -68,20 +177,21 @@ function Header({ right }: { right: React.ReactNode }) {
 function LoadingSkeleton() {
   const block = "animate-pulse rounded-lg bg-slate-100";
   return (
-    <div className="mt-3 space-y-3" role="status" aria-label="Preparing your insights">
-      <div className="grid gap-2 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className={`${block} h-[68px]`} />)}</div>
-      <div className="grid grid-cols-3 gap-2">{[0, 1, 2].map((i) => <div key={i} className={`${block} h-[58px]`} />)}</div>
-      <div className={`${block} h-24`} />
-      <div className={`${block} h-10`} />
+    <div className="mt-3 space-y-2" role="status" aria-label="Preparing your insights">
+      <div className="grid gap-2 md:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className={`${block} h-16`} />)}</div>
+      {SECTIONS.map(({ key }) => <div key={key} className={`${block} h-10`} />)}
     </div>
   );
 }
 
 export function LuminaAiInsightsCard({ studentId }: { studentId: string }) {
-  const navigate = useNavigate();
-  const { data, isLoading, isFetching, isError, error, refetch } = useGetStudentAiInsightsQuery({ studentId }, { refetchOnMountOrArgChange: true });
+  const { data: response, isLoading, isFetching, isError, error, refetch } = useGetStudentAiInsightsQuery({ studentId }, { refetchOnMountOrArgChange: true });
   const [regenerate, { isFetching: regenerating }] = useLazyGetStudentAiInsightsQuery();
-  useAiPolling(data?.ai.status, data?.ai.retryAt, isError, refetch);
+  useAiPolling(response?.ai.status, response?.ai.retryAt, isError, refetch);
+
+  // A backend older than this screen answers without `sections`.
+  const outdated = response !== undefined && !response.sections;
+  const data = outdated ? undefined : response;
 
   const retryAi = async () => {
     await regenerate({ studentId, refresh: true });
@@ -89,15 +199,19 @@ export function LuminaAiInsightsCard({ studentId }: { studentId: string }) {
   };
 
   const status = data?.ai.status;
-  const headerStatus = !data ? (
-    isError ? <AiOfflineChip /> : null
-  ) : status === "offline" ? (
-    <AiOfflineChip title={data.ai.error ?? undefined} />
-  ) : status === "generating" ? (
-    <span className="inline-flex items-center gap-1 text-[9px] font-medium text-violet-600">
-      <LoaderCircle size={10} className="animate-spin" /> Personalising…
-    </span>
-  ) : null;
+  const hasAiWording = data !== undefined && SECTIONS.some(({ key }) => data.sections[key].some(({ source }) => source === "ai"));
+  const headerStatus =
+    status === "offline" ? (
+      <AiOfflineChip />
+    ) : status === "generating" ? (
+      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-violet-600">
+        <LoaderCircle size={11} className="animate-spin" /> Personalising…
+      </span>
+    ) : hasAiWording ? (
+      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-violet-600">
+        <Sparkles size={11} /> Worded by Lumina AI
+      </span>
+    ) : null;
 
   return (
     <section className={cardClass}>
@@ -107,11 +221,11 @@ export function LuminaAiInsightsCard({ studentId }: { studentId: string }) {
 
         {isLoading ? (
           <LoadingSkeleton />
-        ) : isError || !data ? (
+        ) : !data ? (
           <div className="mt-3 rounded-lg bg-slate-50/70">
             <ErrorState
-              title="Lumina AI is out of service"
-              message={aiApiErrorMessage(error)}
+              title="Your insights aren't available right now"
+              message={outdated ? aiApiErrorMessage({ status: 404 }) : aiApiErrorMessage(error)}
               onRetry={() => void refetch()}
               retrying={isFetching}
               visual={<AiBrainOffline />}
@@ -122,9 +236,9 @@ export function LuminaAiInsightsCard({ studentId }: { studentId: string }) {
             {status === "offline" && (
               <div className="mt-3">
                 <AiOfflineBanner
-                  message="Your insights below are from your profile and open jobs, with standard advice."
+                  title="Lumina AI is taking a break"
+                  message="These suggestions are still worked out from your profile and today's open jobs. Only the AI wording is missing."
                   retryAt={data.ai.retryAt}
-                  error={data.ai.error}
                   onRetry={() => void retryAi()}
                   retrying={regenerating || isFetching}
                   compact
@@ -134,76 +248,20 @@ export function LuminaAiInsightsCard({ studentId }: { studentId: string }) {
 
             <div className="mt-3 grid gap-2 md:grid-cols-3">
               {SENTENCE_CARDS.map((card) => (
-                <div key={card.key} className={`rounded-lg border p-3 ${card.box}`}>
-                  <p className={`text-[10px] font-bold uppercase tracking-wide ${card.title}`}>{card.label}</p>
+                <div key={card.key} className={`min-w-0 rounded-lg border px-3 py-2.5 ${card.box}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <p className={`text-[11px] font-bold uppercase tracking-wide ${card.title}`}>{card.label}</p>
+                    {card.key === "missingSkills" && <MissingSkillsButton skills={data.missingSkills.skills} />}
+                  </div>
                   <Sentence sentence={data[card.key]} bold={card.bold} />
                 </div>
               ))}
             </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded-lg bg-cyan-50/80 p-2.5 text-center">
-                <p className="text-sm font-bold text-cyan-700">{data.stats.placementReadiness}/100</p>
-                <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Placement readiness</p>
-              </div>
-              <div className="rounded-lg bg-violet-50/80 p-2.5 text-center" title={`${data.stats.coreSkillsReady} of the ${data.stats.inDemandSkills} skills that jobs open to you ask for`}>
-                <p className="text-sm font-bold text-violet-700">{data.stats.coreSkillsReady}</p>
-                <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Core skills ready</p>
-              </div>
-              <div className="rounded-lg bg-amber-50/80 p-2.5 text-center" title={data.stats.dailyPrepReason}>
-                <p className="text-sm font-bold text-amber-700">{data.stats.dailyPrepMinutes} min</p>
-                <p className="mt-1 text-[9px] font-medium leading-3 text-slate-500">Daily prep target</p>
-              </div>
-            </div>
-
-            <div className="mt-3 rounded-lg border border-slate-100 bg-white p-3">
-              <div className="flex items-start gap-2">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-600"><Target size={14} /></span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-violet-600">
-                    Next Best Action <AiSourceMark source={data.nextBestAction.source} />
-                  </p>
-                  <p className="mt-1 text-xs font-bold leading-5 text-slate-800">
-                    {data.nextBestAction.action} <span className="text-violet-600">→</span> {data.nextBestAction.outcome}
-                  </p>
-                  <p className={`mt-1 text-[10px] leading-4 text-slate-500 ${status === "generating" && data.nextBestAction.source === "rules" ? "animate-pulse" : ""}`}>
-                    {data.nextBestAction.detail}
-                  </p>
-                </div>
-                {(() => {
-                  const link = actionLink(data.nextBestAction.target);
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => navigate(link.to)}
-                      className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700 transition hover:bg-violet-100"
-                    >
-                      {link.label} <ArrowRight size={11} />
-                    </button>
-                  );
-                })()}
-              </div>
-              <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-[10px] font-semibold text-slate-700">
-                {data.cgpa.tone === "positive" ? (
-                  <CheckCircle2 size={14} className="shrink-0 text-emerald-500" />
-                ) : (
-                  <AlertTriangle size={14} className="shrink-0 text-amber-500" />
-                )}
-                {data.cgpa.message}
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-1.5 text-[10px] leading-4 text-slate-700">
-              <p><span className="font-bold text-emerald-700">What&apos;s helping:</span> {data.helping}</p>
-              <p><span className="font-bold text-rose-600">What&apos;s holding you back:</span> {data.holdingBack}</p>
-            </div>
-
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-cyan-100 bg-cyan-50/60 px-3 py-2.5 text-[10px] leading-4 text-cyan-800">
-              <TrendingUp size={14} className="mt-0.5 shrink-0 text-cyan-600" />
-              <span className={status === "generating" && data.offerTip.source === "rules" ? "animate-pulse" : ""}>
-                <span className="font-bold">Offer tip:</span> <AiSourceMark source={data.offerTip.source} className="mr-0.5 inline align-[-1px]" />
-                {data.offerTip.text}
-              </span>
+            <div className="mt-3 space-y-2">
+              {SECTIONS.map((section, index) => (
+                <SectionRow key={section.key} defaultOpen={index === 0} section={section} points={data.sections[section.key]} writing={status === "generating"} />
+              ))}
             </div>
           </>
         )}
