@@ -13,7 +13,7 @@ import { NotificationBell } from "./notifications/NotificationBell";
 import { useNotificationSocket } from "./notifications/useNotificationSocket";
 import { type UserRole } from "../context/roleContext";
 import { useUserRole } from "../context/useUserRole";
-import { authApi, useGetStudentProfileQuery, useLogoutMutation } from "../redux/api";
+import { authApi, useGetRecruiterProfileQuery, useGetStudentProfileQuery, useLogoutMutation } from "../redux/api";
 import { type BackendRole, clearCredentials } from "../redux/authSlice";
 import { resetRole } from "../redux/roleSlice";
 import { selectUser, useAppDispatch, useAppSelector } from "../redux";
@@ -31,12 +31,14 @@ const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Admin",
   placementOfficer: "Placement Officer",
   student: "Student",
+  recruiter: "Recruiter",
 };
 
 const ROLE_SUBTITLES: Record<UserRole, string> = {
   admin: "Manage users, placements, drives and the entire platform.",
   placementOfficer: "Placement Officer Dashboard",
   student: "Student Dashboard",
+  recruiter: "Recruiter Dashboard",
 };
 
 // Admins and placement officers have no name in the backend, only an email:
@@ -76,14 +78,22 @@ export const Header = () => {
     skip: !isStudent || !userId,
   });
 
+  // Recruiters: their name and company come from their recruiter profile.
+  const isRecruiter = role === "recruiter";
+  const { data: recruiterProfile, isLoading: isRecruiterLoading } = useGetRecruiterProfileQuery(undefined, {
+    skip: !isRecruiter || !userId,
+  });
+
   // Live notifications are for students with a student record (students only for now).
   const hasNotifications = isStudent && Boolean(studentProfile?.student?.id);
   useNotificationSocket(hasNotifications);
 
   const roleLabel = (user?.role && BACKEND_ROLE_LABELS[user.role]) || ROLE_LABELS[role];
-  const displayName = studentProfile?.student?.name?.trim() || nameFromEmail(user?.email) || roleLabel;
+  const displayName =
+    studentProfile?.student?.name?.trim() || recruiterProfile?.recruiter.name || nameFromEmail(user?.email) || roleLabel;
   const firstName = displayName.split(/\s+/)[0];
-  const isNameLoading = isStudent && isProfileLoading;
+  const isNameLoading = (isStudent && isProfileLoading) || (isRecruiter && isRecruiterLoading);
+  const subtitle = isRecruiter && recruiterProfile ? `Recruiter · ${recruiterProfile.company.name}` : ROLE_SUBTITLES[role];
   const greeting = role === "admin" ? `Welcome, ${firstName}` : `Welcome, ${firstName} 👋`;
 
   useEffect(() => {
@@ -168,7 +178,7 @@ export const Header = () => {
                   </span>
                 )}
               </div>
-              <p className="mt-1 truncate text-xs leading-4 text-gray-500">{ROLE_SUBTITLES[role]}</p>
+              <p className="mt-1 truncate text-xs leading-4 text-gray-500">{subtitle}</p>
             </div>
           </div>
 

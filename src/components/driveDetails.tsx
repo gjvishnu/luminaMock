@@ -34,6 +34,8 @@ import { JdDocumentButton } from "./student/shared/JdDocumentButton";
 import { ErrorState, LoadingState } from "./feedback/DataStates";
 import { getErrorMessage } from "./feedback/errorMessage";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
+import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
+import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 
 // Every number and label on this screen comes from GET /api/drives/:id/overview
 // and GET /api/drives/:id/students; only icons, colors and layout live here.
@@ -75,18 +77,18 @@ const formatShortDate = (value: string | null) =>
     ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value))
     : "—";
 
-// "Download Report": the funnel and the department summary as an Excel file.
-async function downloadReport(overview: DriveOverview) {
+// Departments are ticked in the Applications Summary; "No department" has no id.
+const getDepartmentRowId = (row: DriveDepartmentRow) => row.department.id ?? "none";
+
+// "Download Report": the drive's title and schedule, then only the ticked department rows.
+async function downloadReport(overview: DriveOverview, rows: DriveDepartmentRow[]) {
   const lines: ExcelRow[] = [
     [overview.header.title],
     ...overview.schedule.map((line) => [line.label, line.value]),
     [],
-    ["Stage", "Students", "Percentage"],
-    ...overview.funnel.map((step) => [step.label, step.count, step.percentageLabel]),
-    [],
     ["Department", "Eligible", "Applied", "Not Applied", "Shortlisted", "Interview In Progress", "Selected", "Rejected", "Application Rate"],
-    ...[...overview.departments.rows, overview.departments.totals].map((row) => [
-      row.department.name,
+    ...rows.map((row) => [
+      row.department.name || "No department",
       row.eligible,
       row.applied,
       row.notApplied,
@@ -97,11 +99,10 @@ async function downloadReport(overview: DriveOverview) {
       formatRate(row.appliedRate),
     ]),
   ];
-  // Bold: the drive title, both table headers and the departments' total row.
-  const headers = lines.flatMap((line, index) => (line[0] === "Stage" || line[0] === "Department" ? [index] : []));
+  // Bold: the drive title and the table header.
   await downloadExcel(`${overview.header.title}_report`, lines, {
     sheetName: "Drive Report",
-    boldRows: [0, ...headers, lines.length - 1],
+    boldRows: [0, overview.schedule.length + 2],
     freezeRows: 0,
   });
 }
@@ -117,6 +118,8 @@ export const DriveDetails = () => {
     { driveId: driveId ?? "", roleId },
     { skip: !driveId, refetchOnMountOrArgChange: true },
   );
+  // Ticks belong to one job role: switching roles starts with none ticked.
+  const selection = useRowSelection(data?.departments.rows ?? [], getDepartmentRowId, data?.roleId ?? "");
 
   if (isLoading || (!data && isFetching)) {
     return <LoadingState label="Loading drive details..." />;
@@ -201,11 +204,18 @@ export const DriveDetails = () => {
                 </label>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <SelectionSummary selection={selection} />
               <button type="button" onClick={() => navigate(`/campusdrive/${data.driveId}/edit`)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:h-9">
                 <Pencil size={14} /> Edit Drive
               </button>
-              <button type="button" onClick={() => void downloadReport(data)} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600 sm:h-9">
+              <button
+                type="button"
+                onClick={() => void downloadReport(data, data.departments.rows.filter(selection.isSelected))}
+                disabled={selection.count === 0}
+                title={selection.count === 0 ? "Tick departments in the Applications Summary to download them" : undefined}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-600 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9"
+              >
                 <Download size={14} /> Download Report
               </button>
             </div>
@@ -219,7 +229,7 @@ export const DriveDetails = () => {
 
         <DriveInfoGrid overview={data} />
 
-        <DriveTabs overview={data} activeTab={activeTab} onTabChange={setActiveTab} />
+        <DriveTabs overview={data} activeTab={activeTab} onTabChange={setActiveTab} selection={selection} />
       </div>
     </div>
   );
@@ -537,10 +547,12 @@ function DriveTabs({
   overview,
   activeTab,
   onTabChange,
+  selection,
 }: {
   overview: DriveOverview;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  selection: RowSelection<DriveDepartmentRow>;
 }) {
   const group = (activeTab === SUMMARY_TAB ? "APPLIED" : activeTab) as DriveStudentGroup;
   // Also loaded on the summary tab, for the tab counts.
@@ -578,7 +590,7 @@ function DriveTabs({
         </div>
       </div>
       {activeTab === SUMMARY_TAB ? (
-        <ApplicationsSummary departments={overview.departments} />
+        <ApplicationsSummary departments={overview.departments} selection={selection} />
       ) : (
         <StudentsTab key={`${overview.roleId}-${activeTab}`} overview={overview} group={activeTab as DriveStudentGroup} />
       )}
@@ -592,9 +604,12 @@ const summaryCell = (value: number, rate: number | null, color: string) => (
   </span>
 );
 
-function SummaryRow({ row, total = false }: { row: DriveDepartmentRow; total?: boolean }) {
+function SummaryRow({ row, total = false, selection }: { row: DriveDepartmentRow; total?: boolean; selection: RowSelection<DriveDepartmentRow> }) {
   return (
     <tr className={total ? "bg-slate-50 font-bold text-slate-800" : "border-b border-slate-100 last:border-0"}>
+      <td className="w-8 px-2 py-2.5">
+        {!total && <SelectRowCheckbox selection={selection} row={row} label={row.department.name || "No department"} />}
+      </td>
       <td className="px-2 py-2.5 font-medium text-slate-600">{row.department.name || (total ? "Total" : "No department")}</td>
       <td className="px-2 py-2.5 font-semibold text-slate-700">{row.eligible}</td>
       <td className="px-2 py-2.5">{summaryCell(row.applied, row.appliedRate, "text-emerald-600")}</td>
@@ -608,12 +623,15 @@ function SummaryRow({ row, total = false }: { row: DriveDepartmentRow; total?: b
   );
 }
 
-function ApplicationsSummary({ departments }: { departments: DriveOverview["departments"] }) {
+function ApplicationsSummary({ departments, selection }: { departments: DriveOverview["departments"]; selection: RowSelection<DriveDepartmentRow> }) {
   return (
     <div className="overflow-x-auto p-3 sm:p-4">
       <table className="w-full min-w-[1000px] border-collapse text-left text-[10px] sm:text-xs">
         <thead>
           <tr className="bg-slate-50 text-slate-700">
+            <th className="w-8 px-2 py-2.5">
+              {departments.rows.length > 0 && <SelectPageCheckbox selection={selection} noun="departments" />}
+            </th>
             {["Department", "Eligible", "Applied", "Not Applied", "Shortlisted", "Interview In Progress", "Selected", "Rejected", "Application Rate"].map((heading) => (
               <th key={heading} className="px-2 py-2.5 font-semibold">{heading}</th>
             ))}
@@ -622,13 +640,13 @@ function ApplicationsSummary({ departments }: { departments: DriveOverview["depa
         <tbody>
           {departments.rows.length === 0 && (
             <tr>
-              <td colSpan={9} className="px-2 py-6 text-center text-slate-500">No eligible students or applications for this role yet.</td>
+              <td colSpan={10} className="px-2 py-6 text-center text-slate-500">No eligible students or applications for this role yet.</td>
             </tr>
           )}
           {departments.rows.map((row) => (
-            <SummaryRow key={row.department.id ?? "none"} row={row} />
+            <SummaryRow key={getDepartmentRowId(row)} row={row} selection={selection} />
           ))}
-          {departments.rows.length > 0 && departments.totals && <SummaryRow row={departments.totals} total />}
+          {departments.rows.length > 0 && departments.totals && <SummaryRow row={departments.totals} total selection={selection} />}
         </tbody>
       </table>
     </div>

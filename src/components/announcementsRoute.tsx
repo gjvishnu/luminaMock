@@ -6,11 +6,9 @@ import { useUserRole } from "../context/useUserRole";
 export function AnnouncementsRoute() {
   const { role } = useUserRole();
 
-  return role === "student" ? (
+  return (
     <HandCursorScreen>
-      <StudentAnnouncements />
+      {role === "student" ? <StudentAnnouncements /> : <Announcements />}
     </HandCursorScreen>
-  ) : (
-    <Announcements />
   );
 }

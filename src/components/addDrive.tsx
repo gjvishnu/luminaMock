@@ -29,7 +29,6 @@ import {
   type SelectionProcess,
   type SkillRecord,
   useAddDriveRoleMutation,
-  useCreateCompanyMutation,
   useCreateDegreeMutation,
   useCreateDepartmentMutation,
   useCreateDriveMutation,
@@ -44,6 +43,7 @@ import {
   useUpdateDriveMutation,
   useUpdateDriveRoleMutation,
 } from "../redux/api";
+import { AddCompanyModal } from "./addCompanyModal";
 import { type CatalogModalKind, CatalogModal, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker } from "./formFields";
 import { getCatalogRecordId, getCatalogRecordLabel, getChangedFields, mergeCatalog } from "./formHelpers";
 import { PdfPreviewModal, type PdfSource } from "./student/shared/PdfPreviewModal";
@@ -301,17 +301,12 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
   const [registrationEndDate, setRegistrationEndDate] = useState(toDateInput(drive?.registrationEndDate));
   const [driveStatus, setDriveStatus] = useState(toText(drive?.status));
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
-  const [newCompanyName, setNewCompanyName] = useState("");
-  const [newCompanyWebsite, setNewCompanyWebsite] = useState("");
-  const [newCompanyLocation, setNewCompanyLocation] = useState("");
-  const [companyModalError, setCompanyModalError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const companiesQuery = useGetCompaniesQuery();
   const departmentsQuery = useGetDepartmentsQuery();
   const skillsQuery = useGetSkillsQuery();
   const degreesQuery = useGetDegreesQuery();
-  const [createCompany, { isLoading: isCreatingCompany }] = useCreateCompanyMutation();
   const [updateCompany] = useUpdateCompanyMutation();
   const [createDepartment, { isLoading: isCreatingDepartment }] = useCreateDepartmentMutation();
   const [createDrive] = useCreateDriveMutation();
@@ -452,36 +447,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       description: (company.description ?? "").trim(),
     };
     clearFieldError("companyId");
-  };
-
-  const handleCreateCompany = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setCompanyModalError(null);
-    if (!hasLetter(newCompanyName)) return setCompanyModalError("Company name must contain letters.");
-    if (!hasLetter(newCompanyLocation)) return setCompanyModalError("Location must contain letters.");
-    if (newCompanyWebsite.trim() && !isWebsite(newCompanyWebsite.trim())) {
-      return setCompanyModalError("Enter a valid website, e.g. https://example.com.");
-    }
-
-    try {
-      const company = await createCompany({
-        name: newCompanyName.trim(),
-        website: newCompanyWebsite.trim(),
-        location: newCompanyLocation.trim(),
-      }).unwrap();
-
-      handleCompanySelect(company);
-      setNewCompanyName("");
-      setNewCompanyWebsite("");
-      setNewCompanyLocation("");
-      setIsCompanyModalOpen(false);
-      toast.success("Company added and selected.");
-    } catch (error) {
-      const data = typeof error === "object" && error !== null && "data" in error
-        ? (error as { data?: { message?: string } | string }).data
-        : undefined;
-      setCompanyModalError(typeof data === "string" ? data : data?.message ?? "Unable to add company. Please try again.");
-    }
   };
 
   const openCatalogModal = (kind: CatalogModalKind, roleId: string) => {
@@ -929,7 +894,6 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                   }}
                   error={fieldErrors.companyId}
                   onAdd={() => {
-                    setCompanyModalError(null);
                     setIsCompanyModalOpen(true);
                   }}
                 />
@@ -1027,33 +991,14 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
       )}
 
       {isCompanyModalOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Add Company</h2>
-                <p className="mt-1 text-xs text-slate-500">Create a company and select it for this drive.</p>
-              </div>
-              <button type="button" onClick={() => setIsCompanyModalOpen(false)} aria-label="Close add company dialog" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCompany} className="mt-6 space-y-4">
-              {companyModalError && <p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-xs font-medium text-rose-600">{companyModalError}</p>}
-              <InputField label="Company Name" required uppercase maxLength={150} placeholder="Enter company name" value={newCompanyName} onChange={(value) => setNewCompanyName(lettersAndNumbers(value))} />
-              <InputField label="Company Website" placeholder="https://" value={newCompanyWebsite} onChange={(value) => setNewCompanyWebsite(value.replace(/\s/g, ""))} />
-              <InputField label="Location" required uppercase maxLength={150} placeholder="Enter company location" value={newCompanyLocation} onChange={(value) => setNewCompanyLocation(lettersOnly(value))} />
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setIsCompanyModalOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
-                <button type="submit" disabled={isCreatingCompany} className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:cursor-not-allowed disabled:opacity-60">
-                  {isCreatingCompany && <LoaderCircle size={14} className="animate-spin" />}
-                  {isCreatingCompany ? "Adding..." : "Add Company"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddCompanyModal
+          description="Create a company and select it for this drive."
+          onClose={() => setIsCompanyModalOpen(false)}
+          onCreated={(company) => {
+            handleCompanySelect(company);
+            setIsCompanyModalOpen(false);
+          }}
+        />
       )}
 
       {catalogModal && (

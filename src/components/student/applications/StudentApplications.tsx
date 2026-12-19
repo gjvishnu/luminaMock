@@ -13,6 +13,7 @@ import { RequireStudentRecord } from "../shared/RequireStudentRecord";
 import type { ApplicationRow, ApplicationStatus } from "../shared/types";
 import { ApplicationMobileCard } from "./ApplicationMobileCard";
 import { ApplicationTableRow } from "./ApplicationTableRow";
+import { ReviewDialog } from "./ReviewDialog";
 import { AlertTriangle, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleMinus, Clock3, Search, Trophy, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -108,6 +109,7 @@ export function ApplicationsList({
   const search = searchParams.get("search") ?? "";
   const [searchInput, setSearchInput] = useState(search);
   const [page, setPage] = useState(1);
+  const [reviewing, setReviewing] = useState<ApplicationRecord | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => () => clearTimeout(searchTimerRef.current), []);
@@ -195,6 +197,13 @@ export function ApplicationsList({
 
   const records = data?.data ?? [];
   const rows = records.map(toApplicationRow);
+  // Add / Edit review of the company, on the student's own list only.
+  const reviewFor = (applicationId: string) => {
+    if (isOfficer) return undefined;
+    const record = records.find((item) => item.id === applicationId);
+    if (!record) return undefined;
+    return { rating: record.companyReview?.rating ?? null, onClick: () => setReviewing(record) };
+  };
   const hasFilters = Boolean(activeStatus || search);
 
   // There is no single-application API yet, so "View Details" opens the job for a
@@ -285,7 +294,7 @@ export function ApplicationsList({
             <div role="table" aria-label="Applications" className="min-w-[1020px]">
               <div
                 role="row"
-                className="grid grid-cols-[2.1fr_1fr_1.15fr_1.65fr_.75fr] gap-4 bg-slate-50/80 px-4 py-4 text-xs font-semibold text-slate-600 sm:px-5"
+                className="grid grid-cols-[2.1fr_1fr_1.15fr_1.65fr_.85fr] gap-4 bg-slate-50/80 px-4 py-4 text-xs font-semibold text-slate-600 sm:px-5"
               >
                 <span>Company &amp; Role</span>
                 <span>Applied On</span>
@@ -294,14 +303,14 @@ export function ApplicationsList({
                 <span>Action</span>
               </div>
               {rows.map((application) => (
-                <ApplicationTableRow key={application.id} application={application} onView={openApplication} />
+                <ApplicationTableRow key={application.id} application={application} onView={openApplication} review={reviewFor(application.id)} />
               ))}
             </div>
           </div>
 
           <div className="space-y-3 p-3 lg:hidden">
             {rows.map((application) => (
-              <ApplicationMobileCard key={application.id} application={application} onView={openApplication} />
+              <ApplicationMobileCard key={application.id} application={application} onView={openApplication} review={reviewFor(application.id)} />
             ))}
           </div>
 
@@ -323,6 +332,8 @@ export function ApplicationsList({
           onPageChange={setPage}
         />
       )}
+
+      {reviewing && <ReviewDialog application={reviewing} onClose={() => setReviewing(null)} />}
     </div>
   );
 }

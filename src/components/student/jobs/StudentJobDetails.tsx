@@ -13,6 +13,7 @@ import { ApplyJobDialog } from "./ApplyJobDialog";
 import { AiPlacementInsights } from "./AiPlacementInsights";
 import { DetailSkills } from "./DetailSkills";
 import { MatchCard } from "./MatchCard";
+import { PastDrivesCard } from "./PastDrivesCard";
 import { ReviewsCard } from "./ReviewsCard";
 import { SelectionProcess } from "./SelectionProcess";
 import { TipsCard } from "./TipsCard";
@@ -107,6 +108,8 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
   const withdrawn = application?.status === "WITHDRAWN";
   const canWithdraw = Boolean(application && WITHDRAWABLE.includes(application.status));
   const batches = jobRecord.eligibility.graduationYears;
+  // A 100% match needs no preparation plan: only what past drives tell us is shown.
+  const isPerfectMatch = job.match >= 100;
 
   return (
     <div className="space-y-3 pb-5 text-slate-800">
@@ -222,7 +225,11 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
         </aside>
       </section>
 
-      <AiPlacementInsights job={job} />
+      {isPerfectMatch ? (
+        <PastDrivesCard companyId={jobRecord.company.id} companyName={job.companyName} variant="card" />
+      ) : (
+        <AiPlacementInsights job={job} roleId={jobRecord.id} companyId={jobRecord.company.id} studentId={studentId} />
+      )}
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px]">
         <main className="space-y-3">
@@ -236,7 +243,10 @@ function JobDetailsContent({ jobRecord, studentId }: { jobRecord: JobDetailRecor
         </main>
         <aside className="space-y-3">
           <MatchCard data={matchQuery.data} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
-          <TipsCard tips={matchQuery.data?.tips} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
+          {/* Below a 100% match the tips are part of the AI insights above. */}
+          {isPerfectMatch && (
+            <TipsCard tips={matchQuery.data?.tips} isLoading={matchQuery.isLoading} isError={matchQuery.isError} onRetry={retryMatch} />
+          )}
           <ReviewsCard companyId={jobRecord.company.id} companyName={jobRecord.company.name} />
         </aside>
       </div>

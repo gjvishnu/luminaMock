@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CompanyPicker, type PickedCompany } from "./addCompanyModal";
 import { downloadExcel, type ExcelRow } from "./exportExcel";
 import { SelectPageCheckbox, SelectRowCheckbox, SelectionSummary } from "./selection/SelectionControls";
 import { useRowSelection, type RowSelection } from "./selection/useRowSelection";
 import { toast } from "material-react-toastify";
 import {
+  Building2,
   BriefcaseBusiness,
   ChevronLeft,
   ChevronRight,
@@ -20,6 +22,7 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
+  UserRound,
   Users,
   X,
   UserX,
@@ -32,6 +35,7 @@ import {
   useCreateUserMutation,
   useDeactivateUserMutation,
   useGetUsersQuery,
+  useUpdateUserMutation,
 } from "../redux/api";
 import { useUserRole } from "../context/useUserRole";
 
@@ -102,7 +106,9 @@ function ModalShell({ title, description, icon: Icon, onClose, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
+    // The overlay scrolls, so a tall form (a recruiter's company list) stays reachable.
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/40 backdrop-blur-xs">
+      <div className="flex min-h-full items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -119,6 +125,7 @@ function ModalShell({ title, description, icon: Icon, onClose, children }: {
           </button>
         </div>
         {children}
+      </div>
       </div>
     </div>
   );
@@ -161,20 +168,85 @@ function ActionButtons({ onDelete, disabled }: { onDelete: () => void; disabled:
   );
 }
 
-function ModalActions({ isLoading, onCancel }: { isLoading: boolean; onCancel: () => void }) {
+function ModalActions({ isLoading, onCancel, submitLabel = "Create User" }: { isLoading: boolean; onCancel: () => void; submitLabel?: string }) {
   return (
     <div className="mt-6 flex items-center justify-end gap-3 pt-2">
       <button type="button" onClick={onCancel} className="rounded-xl border border-gray-200 bg-slate-100 px-5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200">Cancel</button>
       <button type="submit" disabled={isLoading} className="flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-cyan-600 disabled:opacity-50">
         {isLoading && <LoaderCircle size={15} className="animate-spin" />}
-        {isLoading ? "Saving..." : "Create User"}
+        {isLoading ? "Saving..." : submitLabel}
       </button>
     </div>
   );
 }
 
 function FormError({ message }: { message: string }) {
-  return <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-600">{message}</div>;
+  return <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-600">{message}</div>;
+}
+
+// A recruiter's name and company: checked here so the form can point at the field.
+function checkRecruiterFields(name: string, company: PickedCompany | null) {
+  if (!name.trim()) return "Enter the recruiter's name.";
+  if (!/\p{L}/u.test(name)) return "Recruiter name must contain letters.";
+  if (!company) return "Choose the recruiter's company, or add a new one.";
+  return null;
+}
+
+function RecruiterFields({ name, onNameChange, company, onCompanyChange }: {
+  name: string;
+  onNameChange: (name: string) => void;
+  company: PickedCompany | null;
+  onCompanyChange: (company: PickedCompany) => void;
+}) {
+  return (
+    <>
+      <Field label="Name"><TextInput icon={UserRound} value={name} onChange={(event) => onNameChange(event.target.value)} placeholder="Enter recruiter's full name" maxLength={150} autoComplete="off" required /></Field>
+      <div>
+        <CompanyPicker value={company} onChange={onCompanyChange} />
+        <p className="mt-1 text-[10px] text-slate-400">The recruiter only sees this company's job drives and applicants.</p>
+      </div>
+    </>
+  );
+}
+
+// Links a recruiter account that has no company yet (or changes its name and company).
+function LinkRecruiterModal({ user, onClose }: { user: ManagedUser; onClose: () => void }) {
+  const [updateUser, { isLoading }] = useUpdateUserMutation();
+  const [name, setName] = useState(user.recruiter?.name ?? user.name ?? "");
+  const [company, setCompany] = useState<PickedCompany | null>(user.recruiter?.company ?? null);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const problem = checkRecruiterFields(name, company);
+    if (problem || !company) return setError(problem);
+    setError(null);
+    try {
+      await updateUser({ userUuid: user.userUuid, body: { name: name.trim(), companyId: company.id } }).unwrap();
+      toast.success(`${name.trim()} is now linked to ${company.name}.`);
+      onClose();
+    } catch (updateError) {
+      setError(getApiErrorMessage(updateError));
+    }
+  };
+
+  return (
+    <ModalShell title="Link Recruiter to Company" description={user.email} icon={Building2} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        {error && <FormError message={error} />}
+        <RecruiterFields
+          name={name}
+          onNameChange={setName}
+          company={company}
+          onCompanyChange={(picked) => {
+            setCompany(picked);
+            setError(null);
+          }}
+        />
+        <ModalActions isLoading={isLoading} onCancel={onClose} submitLabel="Save" />
+      </form>
+    </ModalShell>
+  );
 }
 
 export function UserManagement() {
@@ -213,6 +285,9 @@ export function UserManagement() {
   const [userEmail, setUserEmail] = useState("");
   const [userPassword, setUserPassword] = useState("");
   const [userRole, setUserRole] = useState<FormRole>("STUDENT");
+  const [recruiterName, setRecruiterName] = useState("");
+  const [recruiterCompany, setRecruiterCompany] = useState<PickedCompany | null>(null);
+  const [userToLink, setUserToLink] = useState<ManagedUser | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [userToDelete, setUserToDelete] = useState<ManagedUser | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -244,9 +319,22 @@ export function UserManagement() {
     event.preventDefault();
     setModalError(null);
 
+    const isRecruiter = userRole === "RECRUITER";
+    if (isRecruiter) {
+      const problem = checkRecruiterFields(recruiterName, recruiterCompany);
+      if (problem) return setModalError(problem);
+    }
+
     try {
-      const user = await createUser({ email: userEmail.trim(), password: userPassword, role: userRole }).unwrap();
-      toast.success(
+      const user = await createUser({
+        email: userEmail.trim(),
+        password: userPassword,
+        role: userRole,
+        ...(isRecruiter && recruiterCompany ? { name: recruiterName.trim(), companyId: recruiterCompany.id } : {}),
+      }).unwrap();
+      if (isRecruiter && !user.recruiter) {
+        toast.warn("The recruiter account was created, but the server did not link it to a company. Use \"Link company\" on the Recruiters tab.");
+      } else toast.success(
         user.restored
           ? `${user.email} was deleted before, so that account was restored with the new password and role.`
           : "User created successfully.",
@@ -254,6 +342,8 @@ export function UserManagement() {
       setUserEmail("");
       setUserPassword("");
       setUserRole("STUDENT");
+      setRecruiterName("");
+      setRecruiterCompany(null);
       closeModal();
     } catch (error) {
       setModalError(getApiErrorMessage(error));
@@ -278,14 +368,15 @@ export function UserManagement() {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const header = ["Name", "Email", "Role", "Registration No.", "Department", "Batch / Semester", "Status", "Created On"];
+      const isRecruiterTab = activeTab === "RECRUITER";
+      const header = ["Name", "Email", "Role", ...(isRecruiterTab ? ["Company"] : ["Registration No.", "Department", "Batch / Semester"]), "Status", "Created On"];
       const rows: ExcelRow[] = selection.selectedRows.map((user) => [
         user.name ?? "",
         user.email,
         user.role,
-        user.student?.registrationNumber ?? "",
-        user.student?.department?.name ?? "",
-        getBatchLabel(user) === "—" ? "" : getBatchLabel(user),
+        ...(isRecruiterTab
+          ? [user.recruiter?.company.name ?? ""]
+          : [user.student?.registrationNumber ?? "", user.student?.department?.name ?? "", getBatchLabel(user) === "—" ? "" : getBatchLabel(user)]),
         statusLabel(user.status),
         formatDate(user.createdAt),
       ]);
@@ -407,9 +498,11 @@ export function UserManagement() {
               rowOffset={first > 0 ? first - 1 : 0}
               isLoading={usersQuery.isLoading}
               isStudentTab={isStudentTab}
+              isRecruiterTab={activeTab === "RECRUITER"}
               hasFilters={hasFilters}
               selection={selection}
               onDelete={setUserToDelete}
+              onLinkCompany={setUserToLink}
             />
           </div>
         )}
@@ -453,10 +546,23 @@ export function UserManagement() {
                 <option value="RECRUITER">Recruiter</option>
               </select>
             </Field>
+            {userRole === "RECRUITER" && (
+              <RecruiterFields
+                name={recruiterName}
+                onNameChange={setRecruiterName}
+                company={recruiterCompany}
+                onCompanyChange={(company) => {
+                  setRecruiterCompany(company);
+                  setModalError(null);
+                }}
+              />
+            )}
             <ModalActions isLoading={isCreatingUser} onCancel={closeModal} />
           </form>
         </ModalShell>
       )}
+
+      {userToLink && <LinkRecruiterModal user={userToLink} onClose={() => setUserToLink(null)} />}
 
       {userToDelete && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/40 p-4" role="presentation">
@@ -514,16 +620,18 @@ function FilterSelect({ label, allLabel, value, options, onChange }: {
   );
 }
 
-function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, selection, onDelete }: {
+function UserTable({ users, rowOffset, isLoading, isStudentTab, isRecruiterTab, hasFilters, selection, onDelete, onLinkCompany }: {
   users: ManagedUser[];
   rowOffset: number;
   isLoading: boolean;
   isStudentTab: boolean;
+  isRecruiterTab: boolean;
   hasFilters: boolean;
   selection: RowSelection<ManagedUser>;
   onDelete: (user: ManagedUser) => void;
+  onLinkCompany: (user: ManagedUser) => void;
 }) {
-  const columnCount = isStudentTab ? 10 : 7;
+  const columnCount = isStudentTab ? 10 : isRecruiterTab ? 8 : 7;
 
   return (
     <div className="w-full overflow-x-auto">
@@ -537,6 +645,7 @@ function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, sele
             {isStudentTab && <th className="p-3">Registration No.</th>}
             {isStudentTab && <th className="p-3">Department</th>}
             {isStudentTab && <th className="p-3">Batch / Semester</th>}
+            {isRecruiterTab && <th className="p-3">Company</th>}
             <th className="p-3">Status</th>
             <th className="p-3">Created On</th>
             <th className="p-3 text-center">Actions</th>
@@ -573,6 +682,19 @@ function UserTable({ users, rowOffset, isLoading, isStudentTab, hasFilters, sele
               {isStudentTab && <td className="p-3">{user.student?.registrationNumber ?? "—"}</td>}
               {isStudentTab && <td className="p-3">{user.student?.department?.name ?? "—"}</td>}
               {isStudentTab && <td className="p-3">{getBatchLabel(user)}</td>}
+              {isRecruiterTab && (
+                <td className="p-3">
+                  {user.recruiter ? (
+                    <button type="button" onClick={() => onLinkCompany(user)} title="Change name or company" className="inline-flex items-center gap-1.5 font-medium text-gray-700 hover:text-cyan-700">
+                      <Building2 size={13} className="text-cyan-600" />{user.recruiter.company.name}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => onLinkCompany(user)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700 hover:bg-amber-100">
+                      <Building2 size={12} />Link company
+                    </button>
+                  )}
+                </td>
+              )}
               <td className="p-3"><StatusBadge status={user.status} /></td>
               <td className="p-3 text-gray-500">{formatDate(user.createdAt)}</td>
               <td className="p-3 text-center"><ActionButtons onDelete={() => onDelete(user)} disabled={user.status.toUpperCase() === "INACTIVE"} /></td>

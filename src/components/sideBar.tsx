@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useUserRole } from "../context/useUserRole";
+import type { UserRole } from "../redux/roleSlice";
 import { useUnseenJobs } from "./notifications/useUnseenJobs";
 
 type MenuItem = {
@@ -86,6 +87,30 @@ const studentMenuSections: MenuSection[] = [
   },
 ];
 
+// Recruiters only see their own company's drives and applicants.
+const recruiterMenuSections: MenuSection[] = [
+  {
+    items: [
+      { label: "Dashboard", icon: LayoutDashboard, route: "dashboard" },
+      { label: "Job Drives", icon: BriefcaseBusiness, route: "recruiter/drives" },
+    ],
+  },
+];
+
+const MENUS: Record<UserRole, MenuSection[]> = {
+  admin: adminMenuSections,
+  placementOfficer: officerMenuSections,
+  student: studentMenuSections,
+  recruiter: recruiterMenuSections,
+};
+
+const NAV_LABELS: Record<UserRole, string> = {
+  admin: "Admin",
+  placementOfficer: "Placement officer",
+  student: "Student",
+  recruiter: "Recruiter",
+};
+
 type SidebarProps = {
   onClose?: () => void;
 };
@@ -94,7 +119,7 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { role } = useUserRole();
-  const menuSections = role === "admin" ? adminMenuSections : role === "student" ? studentMenuSections : officerMenuSections;
+  const menuSections = MENUS[role];
   // Students: a "New update" badge on Jobs while there are new matching jobs they haven't seen there yet.
   const { count: unseenJobs } = useUnseenJobs();
 
@@ -106,7 +131,9 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
     const routePath = `/${route}`;
     return (
       current === routePath ||
-      current.startsWith(`${routePath}/`)
+      current.startsWith(`${routePath}/`) ||
+      // A recruiter's applicant and student pages belong to Job Drives.
+      (route === "recruiter/drives" && current.startsWith("/recruiter/"))
     );
   };
 
@@ -135,11 +162,11 @@ export const Sidebar = ({ onClose }: SidebarProps) => {
         </div>
         <div className="min-w-0">
           <h1 className="text-base font-bold text-gray-900">Lumina</h1>
-          <p className="whitespace-nowrap text-[9px] text-gray-500">{role === "student" ? "Student placement hub" : "Placement intelligence"}</p>
+          <p className="whitespace-nowrap text-[9px] text-gray-500">{role === "student" ? "Student placement hub" : role === "recruiter" ? "Recruiter workspace" : "Placement intelligence"}</p>
         </div>
       </div>
 
-      <nav className="mt-7 flex-1" aria-label={`${role === "student" ? "Student" : "Placement officer"} navigation`}>
+      <nav className="mt-7 flex-1" aria-label={`${NAV_LABELS[role]} navigation`}>
         {menuSections.map((section, index) => (
           <div key={section.title ?? index} className="mb-7">
             {section.title && <p className="mb-3 text-[10px] font-bold tracking-wide text-gray-500">{section.title}</p>}

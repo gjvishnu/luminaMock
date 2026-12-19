@@ -1,6 +1,6 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
-export type UserRole = "student" | "placementOfficer" | "admin";
+export type UserRole = "student" | "placementOfficer" | "admin" | "recruiter";
 
 type RoleState = {
   activeRole: UserRole;
@@ -35,6 +35,8 @@ export function mapBackendRole(role: string | null | undefined): UserRole | null
       return "placementOfficer";
     case "ADMIN":
       return "admin";
+    case "RECRUITER":
+      return "recruiter";
     default:
       return null;
   }

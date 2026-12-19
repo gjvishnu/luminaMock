@@ -24,18 +24,6 @@ export type StudentProfileSnapshot = {
   projectCount: number;
 };
 
-export type PlacementFeedbackInsight = {
-  reviewedStudents: number;
-  averageRating: number;
-  focusStage: string;
-  commonChallenge: string;
-  toughRoundShare: number;
-  copingStrategies: string[];
-  improvementSkills: string[];
-  successfulPattern: string;
-  nextAction: string;
-};
-
 export type ProfileData = typeof studentProfileData;
 
 export type ProfileChecklistItem = {

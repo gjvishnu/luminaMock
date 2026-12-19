@@ -24,6 +24,7 @@ import {
 } from "../redux/api";
 import { LuminaInsights } from "./luminaInsights";
 import { StudentDashboard } from "./studentDashboard";
+import { RecruiterDashboard } from "./recruiter/RecruiterDashboard";
 
 type StatCard = {
   key: AdminDashboardCardKey;
@@ -617,6 +618,7 @@ function OfficerDashboard() {
 export const Dashboard = () => {
   const { role } = useUserRole();
 
+  if (role === "recruiter") return <RecruiterDashboard />;
   return role === "student" ? <StudentDashboard /> : <OfficerDashboard />;
 };
 

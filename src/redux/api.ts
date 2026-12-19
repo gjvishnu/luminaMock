@@ -69,6 +69,8 @@ export type ManagedUser = {
     semester: number | null;
     department: { id: string; name: string } | null;
   } | null;
+  /** Recruiters only: their profile and company. Null for a recruiter not linked to a company yet. */
+  recruiter?: { id: string; name: string; company: { id: string; name: string } } | null;
 };
 
 export type UserListParams = {
@@ -409,9 +411,12 @@ export type CreateUserRequest = {
   email: string;
   password: string;
   role: "STUDENT" | "PLACEMENT_OFFICER" | "ADMIN" | "RECRUITER";
+  /** Recruiters only (required for them): their name and the company they hire for. */
+  name?: string;
+  companyId?: string;
 };
 
-export type UpdateUserRequest = Partial<Pick<CreateUserRequest, "email" | "password" | "role">> & {
+export type UpdateUserRequest = Partial<Pick<CreateUserRequest, "email" | "password" | "role" | "name" | "companyId">> & {
   status?: "ACTIVE" | "INACTIVE";
 };
 
@@ -530,6 +535,127 @@ export type UpdateDriveRoleRequest = Partial<CreateDriveRoleRequest>;
 
 /** A JD uploaded as a PDF (the file itself is downloaded from the role's jdPdfUrl). */
 export type DriveRoleJdFile = { fileName: string; fileSize: number; updatedAt: string };
+
+// ---- Recruiter screens (/api/recruiter): only the recruiter's own company. ----
+
+/** Application statuses a recruiter sees (withdrawn applications are hidden from them). */
+export type RecruiterApplicationStatus = "APPLIED" | "SHORTLISTED" | "INTERVIEW" | "SELECTED" | "REJECTED";
+/** The statuses a recruiter can set. */
+export type RecruiterStatusUpdate = "SHORTLISTED" | "SELECTED" | "REJECTED";
+export type RecruiterStatusCounts = Record<RecruiterApplicationStatus, number>;
+
+export type RecruiterCompany = { id: string; name: string; location: string; website: string | null; status: ApiStatus };
+
+export type RecruiterProfileResponse = {
+  recruiter: { id: string; name: string; email: string };
+  company: RecruiterCompany;
+};
+
+export type RecruiterDriveRole = {
+  id: string;
+  jobRole: string;
+  jobType: string;
+  jobLocation: string | null;
+  ctcPackage: string;
+  numberOfOpenings: number;
+  graduationYears: number[];
+  applications: number;
+  statusCounts: RecruiterStatusCounts;
+};
+
+export type RecruiterDrive = {
+  id: string;
+  driveDate: string;
+  driveTime: string;
+  venue: string;
+  registrationEndDate: string | null;
+  status: DriveStatus;
+  applications: number;
+  roles: RecruiterDriveRole[];
+};
+
+export type RecruiterDashboardResponse = {
+  company: RecruiterCompany;
+  summary: { drives: number; activeDrives: number; roles: number; applications: number; statusCounts: RecruiterStatusCounts };
+  drives: RecruiterDrive[];
+};
+
+export type RecruiterApplicant = {
+  id: string;
+  status: RecruiterApplicationStatus;
+  currentRound: number | null;
+  rejectionReason: string | null;
+  appliedAt: string;
+  updatedAt: string;
+  student: {
+    id: string;
+    name: string | null;
+    registrationNumber: string;
+    email: string;
+    department: { id: string; name: string } | null;
+    degree: string | null;
+    batch: number | null;
+    cgpa: number | null;
+    backlogs: number | null;
+    hasResume: boolean;
+  };
+};
+
+export type RecruiterApplicantGroup = { label: string; total: number; statusCounts: RecruiterStatusCounts };
+
+export type RecruiterRoleApplicantsResponse = {
+  role: {
+    id: string;
+    jobRole: string;
+    jobType: string;
+    jobLocation: string | null;
+    ctcPackage: string;
+    numberOfOpenings: number;
+    graduationYears: number[];
+    minimumCgpa: number | null;
+    maximumBacklogs: number | null;
+    jdPdfUrl: string | null;
+    jdFile: DriveRoleJdFile | null;
+    drive: { id: string; driveDate: string; driveTime: string; venue: string; registrationEndDate: string | null; status: DriveStatus };
+  };
+  summary: { total: number; statusCounts: RecruiterStatusCounts };
+  byDepartment: (RecruiterApplicantGroup & { departmentId: string | null })[];
+  byBatch: (RecruiterApplicantGroup & { batch: number | null })[];
+  applicants: RecruiterApplicant[];
+};
+
+export type RecruiterStudentResponse = {
+  student: {
+    id: string;
+    name: string | null;
+    registrationNumber: string;
+    email: string;
+    batch: number | null;
+    cgpa: number | null;
+    backlogs: number | null;
+    phone: string | null;
+    location: string | null;
+    department: { id: string; name: string } | null;
+    degree: string | null;
+    /** uploaded: the PDF is read from `url` (the recruiter API); otherwise `url` is a link. */
+    resume: { fileName: string | null; fileSize: number | null; mimeType: string | null; updatedAt: string; uploaded: boolean; url: string } | null;
+    skills: { id: string; skill: string; category: string | null }[];
+    projects: { id: string; title: string; projectType: string; description: string; technologies: { id: string; skill: string }[] }[];
+    internships: { id: string; title: string; companyName: string; startDate: string; endDate: string | null; description: string; isVerified: boolean }[];
+  };
+  applications: {
+    id: string;
+    status: RecruiterApplicationStatus;
+    currentRound: number | null;
+    rejectionReason: string | null;
+    appliedAt: string;
+    updatedAt: string;
+    role: { id: string; jobRole: string };
+    drive: { id: string; driveDate: string; status: DriveStatus };
+  }[];
+};
+
+export type RecruiterApplicationUpdate = { id: string; status: RecruiterStatusUpdate; rejectionReason?: string | null };
 
 export type DriveDetailRole = Omit<DriveRoleRecord, "departments" | "skillIds" | "jobLocation" | "minimumCgpa" | "maximumBacklogs" | "degrees" | "jobDescription"> & {
   /** Set when the JD was uploaded as a PDF; jdPdfUrl is then its download API. */
@@ -1179,12 +1305,30 @@ export type StudentDashboardResponse = {
   };
 };
 
+export type ReviewDifficulty = "EASY" | "MODERATE" | "HARD";
+
+/** The student's own review of a company, as the Applications screen gets it. */
+export type MyCompanyReview = {
+  id: string;
+  driveRoleId: string | null;
+  rating: number;
+  comment: string | null;
+  toughestRound: SelectionProcess | null;
+  difficulty: ReviewDifficulty | null;
+  advice: string | null;
+  anonymous: boolean;
+  updatedAt: string;
+};
+
 export type ApplicationRecord = {
   id: string;
   status: ApplicationStatusValue;
   appliedAt: string;
   updatedAt: string;
-  job: Omit<JobRecord, "application">;
+  /** selectionProcesses: the rounds a review of this job can name as the toughest. */
+  job: Omit<JobRecord, "application"> & { selectionProcesses: SelectionProcess[] };
+  /** The student's review of this job's company (GET /api/applications only); null when not reviewed yet. */
+  companyReview?: MyCompanyReview | null;
 };
 
 export type ApplicationListParams = {
@@ -1245,16 +1389,95 @@ export type JobMatchResponse = {
   tips: JobTip[];
 };
 
+/**
+ * GET /api/jobs/:roleId/insights: "Lumina's AI Placement Insights" on the Job Details screen.
+ * Strengths, weaknesses, things to improve and tips before applying, written by the local AI model (Qwen) from the
+ * student's and the job's data. `source: "rules"` is the standard wording, returned until the
+ * model has answered or while it is out of service (see `ai.status`).
+ */
+export type JobAiInsightsResponse = {
+  roleId: string;
+  generatedAt: string;
+  ai: StudentAiInsightsResponse["ai"];
+  source: "ai" | "rules";
+  summary: string;
+  strengths: string[];
+  weaknesses: string[];
+  improvements: string[];
+  /** Tips Before Applying: the same tips and links as GET /api/jobs/:roleId/match, reworded by the model when `tipsSource` is "ai". */
+  tips: JobTip[];
+  tipsSource: "ai" | "rules";
+  signals: {
+    matchPercentage: number;
+    matchLabel: "Excellent" | "Great" | "Good" | "Fair";
+    matchedSkills: number;
+    totalSkills: number;
+    missingSkills: string[];
+    projects: number;
+    relevantProjects: number;
+    internships: number;
+  };
+};
+
 /** GET /api/companies/:companyId/reviews: "Reviews from Students" on the Job Details screen. */
 export type CompanyReview = {
   id: string;
   rating: number;
   comment: string | null;
+  /** The student's name, or "Anonymous student". */
   author: string;
+  /** Null for an anonymous review. */
+  department: string | null;
   anonymous: boolean;
+  driveRoleId: string | null;
+  jobRole: string | null;
+  toughestRound: { key: SelectionProcess; label: string } | null;
+  difficulty: ReviewDifficulty | null;
+  advice: string | null;
+  /** What happened to the reviewer's application for that job. */
+  outcome: { status: ApplicationStatusValue; label: string } | null;
   mine: boolean;
   createdAt: string;
   updatedAt: string;
+};
+
+/** POST /api/companies/:companyId/reviews: create or update the student's review. */
+export type SaveCompanyReviewBody = {
+  companyId: string;
+  rating: number;
+  comment: string | null;
+  driveRoleId: string | null;
+  toughestRound: SelectionProcess | null;
+  difficulty: ReviewDifficulty | null;
+  advice: string | null;
+  anonymous: boolean;
+};
+
+/** GET /api/companies/:companyId/reviews/insights: "What past drives tell us", from the reviews. */
+export type CompanyReviewInsightsResponse = {
+  companyId: string;
+  generatedAt: string;
+  /** none: no review has a comment or advice for the AI model to read (or there are no reviews). */
+  ai: StudentAiInsightsResponse["ai"];
+  source: "ai" | "rules";
+  summary: {
+    reviews: number;
+    averageRating: number | null;
+    difficulty: Record<ReviewDifficulty, number>;
+    /** Share of reviewers who rated it hard, 0 to 100; null when none rated the difficulty. */
+    hardShare: number | null;
+    offers: number;
+    reviewersWithResult: number;
+  };
+  toughestRound: { key: SelectionProcess; label: string; count: number; share: number } | null;
+  /** The AI briefing for candidates (standard wording when `source` is "rules"); null when there are no reviews. */
+  briefing: {
+    overview: string;
+    expect: string[];
+    challenges: string[];
+    whatWorked: string[];
+    prepTips: string[];
+  } | null;
 };
 export type CompanyReviewsResponse = {
   company: { id: string; name: string };
@@ -1391,7 +1614,7 @@ const baseQueryWithAuthExpiry: BaseQueryFn<string | FetchArgs, unknown, FetchBas
 
 export const authApi = createApi({
   reducerPath: "authApi",
-  tagTypes: ["Users", "Students", "Skills", "Departments", "Degrees", "Companies", "Drives", "Jobs", "Applications", "Notifications", "Announcements"],
+  tagTypes: ["Users", "Students", "Skills", "Departments", "Degrees", "Companies", "Drives", "Jobs", "Applications", "Notifications", "Announcements", "Recruiter"],
   baseQuery: baseQueryWithAuthExpiry,
   endpoints: (builder) => ({
     login: builder.mutation<LoginResponse, LoginCredentials>({
@@ -1741,6 +1964,17 @@ export const authApi = createApi({
       query: ({ roleId, studentId }) => ({ url: `/api/jobs/${roleId}`, params: { studentId } }),
       providesTags: (_result, _error, { roleId }) => [{ type: "Drives", id: "LIST" }, { type: "Jobs", id: roleId }],
     }),
+    getJobAiInsights: builder.query<JobAiInsightsResponse, { roleId: string; studentId: string; refresh?: boolean }>({
+      query: ({ roleId, studentId, refresh }) => ({ url: `/api/jobs/${roleId}/insights`, params: { studentId, ...(refresh ? { refresh: "true" } : {}) } }),
+      // Same facts as the match: profile edits and drive changes change the insights.
+      providesTags: (_result, _error, { roleId }) => [
+        { type: "Jobs", id: roleId },
+        { type: "Jobs", id: "LIST" },
+        { type: "Drives", id: "LIST" },
+        { type: "Students", id: "LIST" },
+        "Skills",
+      ],
+    }),
     getJobMatch: builder.query<JobMatchResponse, { roleId: string; studentId: string }>({
       query: ({ roleId, studentId }) => ({ url: `/api/jobs/${roleId}/match`, params: { studentId } }),
       // Profile edits (skills, resume, projects) and drive changes change the match and tips.
@@ -1786,6 +2020,19 @@ export const authApi = createApi({
     getCompanyReviews: builder.query<CompanyReviewsResponse, { companyId: string; pageSize?: number }>({
       query: ({ companyId, pageSize }) => ({ url: `/api/companies/${companyId}/reviews`, params: pageSize ? { pageSize } : undefined }),
       providesTags: (_result, _error, { companyId }) => [{ type: "Companies", id: `reviews:${companyId}` }],
+    }),
+    getCompanyReviewInsights: builder.query<CompanyReviewInsightsResponse, { companyId: string; refresh?: boolean }>({
+      query: ({ companyId, refresh }) => ({ url: `/api/companies/${companyId}/reviews/insights`, params: refresh ? { refresh: "true" } : undefined }),
+      providesTags: (_result, _error, { companyId }) => [{ type: "Companies", id: `reviews:${companyId}` }],
+    }),
+    // Students only. A new or edited review changes the company's reviews, their insights, and
+    // the Add / Edit review button on the Applications screen.
+    saveCompanyReview: builder.mutation<CompanyReview, SaveCompanyReviewBody>({
+      query: ({ companyId, ...body }) => ({ url: `/api/companies/${companyId}/reviews`, method: "POST", body }),
+      invalidatesTags: (_result, _error, { companyId }) => [
+        { type: "Companies", id: `reviews:${companyId}` },
+        { type: "Applications", id: "LIST" },
+      ],
     }),
     // Students only. Live updates arrive over Socket.IO (see notifications/useNotificationSocket.ts),
     // which invalidates the "Notifications" tag.
@@ -2009,6 +2256,27 @@ export const authApi = createApi({
         { type: "Jobs", id: roleId },
       ],
     }),
+    getRecruiterProfile: builder.query<RecruiterProfileResponse, void>({
+      query: () => "/api/recruiter/me",
+      providesTags: [{ type: "Recruiter", id: "PROFILE" }],
+    }),
+    getRecruiterDashboard: builder.query<RecruiterDashboardResponse, void>({
+      query: () => "/api/recruiter/dashboard",
+      providesTags: [{ type: "Recruiter", id: "APPLICATIONS" }],
+    }),
+    getRecruiterRoleApplicants: builder.query<RecruiterRoleApplicantsResponse, string>({
+      query: (roleId) => `/api/recruiter/roles/${roleId}/applicants`,
+      providesTags: [{ type: "Recruiter", id: "APPLICATIONS" }],
+    }),
+    getRecruiterStudent: builder.query<RecruiterStudentResponse, string>({
+      query: (studentId) => `/api/recruiter/students/${studentId}`,
+      providesTags: [{ type: "Recruiter", id: "APPLICATIONS" }],
+    }),
+    /** A status change also notifies the student. Every recruiter count and list refetches. */
+    updateRecruiterApplication: builder.mutation<{ id: string; status: RecruiterApplicationStatus; rejectionReason: string | null; updatedAt: string }, RecruiterApplicationUpdate>({
+      query: ({ id, ...body }) => ({ url: `/api/recruiter/applications/${id}`, method: "PATCH", body }),
+      invalidatesTags: [{ type: "Recruiter", id: "APPLICATIONS" }],
+    }),
     /** Detonator (admin only): deletes every record of one table. */
     detonate: builder.mutation<DetonateResponse, DetonatorTarget>({
       query: (target) => ({ url: `/api/detonator/${target}`, method: "DELETE" }),
@@ -2118,8 +2386,18 @@ export type DetonateResponse = {
 };
 
 export const {
+  useGetRecruiterProfileQuery,
+  useGetRecruiterDashboardQuery,
+  useGetRecruiterRoleApplicantsQuery,
+  useGetRecruiterStudentQuery,
+  useUpdateRecruiterApplicationMutation,
+  useGetJobAiInsightsQuery,
+  useLazyGetJobAiInsightsQuery,
   useGetJobMatchQuery,
   useGetCompanyReviewsQuery,
+  useGetCompanyReviewInsightsQuery,
+  useLazyGetCompanyReviewInsightsQuery,
+  useSaveCompanyReviewMutation,
   useGetNotificationsQuery,
   useGetAnnouncementOptionsQuery,
   useGetAnnouncementRecipientsQuery,

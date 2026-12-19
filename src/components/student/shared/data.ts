@@ -1,4 +1,4 @@
-import type { ApplicationDetailInfo, ApplicationRow, ApplicationStatus, JobListing, PlacementFeedbackInsight, ProfileData, StudentProfileSnapshot, WorkflowStepStatus } from "./types";
+import type { ApplicationDetailInfo, ApplicationRow, ApplicationStatus, JobListing, ProfileData, StudentProfileSnapshot, WorkflowStepStatus } from "./types";
 import { AlertTriangle, BriefcaseBusiness, CheckCircle2, CircleMinus, Clock3, Trophy } from "lucide-react";
 
 export const jobListings: JobListing[] = [
@@ -192,54 +192,6 @@ export const emptyStudentProfile: ProfileData = {
   projects: [],
   internships: [],
   resume: { name: "No resume uploaded", size: "", updated: "", url: "", mimeType: "" },
-};
-
-export const placementFeedbackByCompany: Record<string, PlacementFeedbackInsight> = {
-  TCS: {
-    reviewedStudents: 320,
-    averageRating: 4.2,
-    focusStage: "Technical interview",
-    commonChallenge: "DSA under time pressure",
-    toughRoundShare: 38,
-    copingStrategies: ["Clarify the approach before coding.", "Think aloud while comparing solutions.", "Test edge cases before optimising."],
-    improvementSkills: ["Timed DSA practice", "Complexity analysis", "Project explanation"],
-    successfulPattern: "Students who practised timed problems and explained their approach clearly progressed more often.",
-    nextAction: "Complete two timed DSA problems and rehearse one project walkthrough before the technical round.",
-  },
-  Infosys: {
-    reviewedStudents: 246,
-    averageRating: 4.1,
-    focusStage: "Online assessment",
-    commonChallenge: "Aptitude speed and accuracy",
-    toughRoundShare: 34,
-    copingStrategies: ["Use a fixed time limit per question.", "Skip and return instead of getting stuck.", "Review SQL and Python patterns daily."],
-    improvementSkills: ["Aptitude speed", "SQL joins", "Python fundamentals"],
-    successfulPattern: "Recent candidates found a short daily aptitude routine more useful than last-minute preparation.",
-    nextAction: "Set aside 30 minutes for aptitude practice, then revise Python and SQL fundamentals.",
-  },
-  Zoho: {
-    reviewedStudents: 184,
-    averageRating: 4.4,
-    focusStage: "Problem-solving round",
-    commonChallenge: "Turning ideas into working code",
-    toughRoundShare: 46,
-    copingStrategies: ["Start with a simple working solution.", "Explain trade-offs as you improve it.", "Practise coding without autocomplete."],
-    improvementSkills: ["Problem decomposition", "JavaScript fundamentals", "Debugging"],
-    successfulPattern: "Candidates who built and discussed one complete project stood out in the later rounds.",
-    nextAction: "Prepare a concise demo of your strongest project and practise coding it from a blank file.",
-  },
-};
-
-export const defaultPlacementFeedback: PlacementFeedbackInsight = {
-  reviewedStudents: 120,
-  averageRating: 4.0,
-  focusStage: "Technical interview",
-  commonChallenge: "Explaining the reasoning behind solutions",
-  toughRoundShare: 31,
-  copingStrategies: ["Restate the problem in your own words.", "Talk through trade-offs before committing.", "Finish with a quick test and recap."],
-  improvementSkills: ["Problem solving", "Technical communication", "Core role skills"],
-  successfulPattern: "Candidates who connected their projects to the role and explained trade-offs made stronger impressions.",
-  nextAction: "Review the core requirements and prepare one project story that demonstrates them.",
 };
 
 export const applicationRows: ApplicationRow[] = [

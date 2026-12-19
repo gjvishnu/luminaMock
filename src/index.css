@@ -31,6 +31,22 @@
   }
 }
 
+/* "AI is working" status (AiGeneratingStatus): a light sweeping across the progress bar and
+   each new status word (Thinking, Shaping, Booping…) sliding in. Used with motion-safe:. */
+@theme {
+  --animate-ai-shimmer: ai-shimmer 1.6s linear infinite;
+  --animate-ai-word-in: ai-word-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes ai-shimmer {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(300%); }
+  }
+  @keyframes ai-word-in {
+    0% { transform: translateY(6px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+}
+
 /* Live student notifications (NotificationToast): tone-wise icon motion. All of them are
    used with Tailwind's motion-safe: variant, so reduced-motion users get a still popup. */
 @theme {
@@ -226,7 +242,9 @@ body {
   padding: 0;
 }
 
-/* Screens wrapped in <HandCursorScreen> (student screens, /students, /campusdrive): hand cursor
+/* Screens wrapped in <HandCursorScreen> (student screens, /announcements, /students, /campusdrive, /add_drives,
+   /jdrecommendation, /reports, /actions,
+   /status-tracker): hand cursor
    on every enabled button, link and clickable control. Tailwind v4's preflight leaves buttons on the default
    arrow. Kept in the base layer so a cursor-* utility on an element still wins. */
 @layer base {

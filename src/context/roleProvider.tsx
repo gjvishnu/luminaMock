@@ -6,8 +6,11 @@ import { useAppDispatch, useAppSelector } from "../redux";
 
 export function RoleProvider({ children }: { children: ReactNode }) {
   const dispatch = useAppDispatch();
-  const role = useAppSelector(selectActiveRole);
+  const activeRole = useAppSelector(selectActiveRole);
   const user = useAppSelector(selectUser);
+  // The logged-in user's role wins, so the first render after a page reload already
+  // shows the right screens (the stored role starts as the default until the effect runs).
+  const role = mapBackendRole(user?.role) ?? activeRole;
 
   useEffect(() => {
     const authenticatedRole = mapBackendRole(user?.role);

@@ -2,13 +2,17 @@ import type { ApplicationRow } from "../shared/types";
 import { ApplicationLogo } from "./ApplicationLogo";
 import { ApplicationStatus } from "./ApplicationStatus";
 import { AlertTriangle, CalendarDays, CheckCircle2, CircleMinus, MapPin } from "lucide-react";
+import { ReviewButton, type ReviewAction } from "./ReviewButton";
 
 export function ApplicationMobileCard({
   application,
   onView,
+  review,
 }: {
   application: ApplicationRow;
   onView: (id: string) => void;
+  /** Add / Edit review of the company: the student's own list only. */
+  review?: ReviewAction;
 }) {
   const isOffer = application.status === "Offer" || application.status === "Selected";
   const NextIcon =
@@ -71,13 +75,16 @@ export function ApplicationMobileCard({
           <p className="mt-1 text-slate-600">{application.nextDate}</p>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => onView(application.id)}
-        className="mt-4 h-9 w-full rounded-md border border-cyan-300 text-xs font-semibold text-cyan-600 hover:bg-cyan-50"
-      >
-        {application.status === "Offer" ? "View Offer" : "View Details"}
-      </button>
+      <div className={`mt-4 grid gap-2 ${review ? "grid-cols-2" : ""}`}>
+        <button
+          type="button"
+          onClick={() => onView(application.id)}
+          className="h-9 w-full rounded-md border border-cyan-300 text-xs font-semibold text-cyan-600 hover:bg-cyan-50"
+        >
+          {application.status === "Offer" ? "View Offer" : "View Details"}
+        </button>
+        {review && <ReviewButton review={review} className="h-9 w-full text-xs" />}
+      </div>
     </section>
   );
 }

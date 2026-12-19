@@ -55,7 +55,7 @@ export function Login() {
       const role = mapBackendRole(response.user.role);
 
       if (!role) {
-        setUnsupportedRoleMessage("Recruiter screens are not available yet. Please use an admin, placement officer, or student account.");
+        setUnsupportedRoleMessage("This account type cannot sign in here. Please contact the administrator.");
         return;
       }
 

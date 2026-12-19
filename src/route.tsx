@@ -34,6 +34,10 @@ import { StudentResume } from "./components/student/misc/StudentResume";
 import { StudentProfile } from "./components/student/profile/StudentProfile";
 import { StudentProfileEdit } from "./components/student/profile/StudentProfileEdit";
 import { HandCursorScreen } from "./components/HandCursorScreen";
+import { RoleGate } from "./components/recruiter/RoleGate";
+import { RecruiterApplicants } from "./components/recruiter/RecruiterApplicants";
+import { RecruiterDrives } from "./components/recruiter/RecruiterDrives";
+import { RecruiterStudentProfile } from "./components/recruiter/RecruiterStudentProfile";
 
 function AppLayout() {
   return (
@@ -75,6 +79,8 @@ export const router = createBrowserRouter([
               {
                 // Page-level boundary: a crash in one page keeps the sidebar and header.
                 errorElement: <RouterError variant="inline" />,
+                // Recruiters reach only the dashboard and their own screens.
+                element: <RoleGate />,
                 children: [
                   {
                     path: "dashboard",
@@ -82,7 +88,7 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: "actions",
-                    element: <UserManagement />,
+                    element: <HandCursorScreen><UserManagement /></HandCursorScreen>,
                   },
                   {
                     path: "bulk-update",
@@ -127,19 +133,19 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: "jdrecommendation",
-                    element: <JDRecommendation />,
+                    element: <HandCursorScreen><JDRecommendation /></HandCursorScreen>,
                   },
                   {
                     path: "jdrecommendation/:driveId/students",
-                    element: <DriveStudents />,
+                    element: <HandCursorScreen><DriveStudents /></HandCursorScreen>,
                   },
                   {
                     path: "jdrecommendation/students",
-                    element: <DriveStudents />,
+                    element: <HandCursorScreen><DriveStudents /></HandCursorScreen>,
                   },
                   {
                     path: "add_drives",
-                    element: <AddDrive />,
+                    element: <HandCursorScreen><AddDrive /></HandCursorScreen>,
                   },
                   {
                     path: "announcements",
@@ -147,19 +153,19 @@ export const router = createBrowserRouter([
                   },
                   {
                     path: "reports",
-                    element: <Reports />,
+                    element: <HandCursorScreen><Reports /></HandCursorScreen>,
                   },
                   {
                     path: "reports/companies/:companyId",
-                    element: <ReportCompanyDetails />,
+                    element: <HandCursorScreen><ReportCompanyDetails /></HandCursorScreen>,
                   },
                   {
                     path: "status-tracker",
-                    element: <StatusTracker />,
+                    element: <HandCursorScreen><StatusTracker /></HandCursorScreen>,
                   },
                   {
                     path: "status-tracker/:driveId",
-                    element: <StatusTracker />,
+                    element: <HandCursorScreen><StatusTracker /></HandCursorScreen>,
                   },
                   {
                     path: "detonator",
@@ -192,6 +198,18 @@ export const router = createBrowserRouter([
                   {
                     path: "resume",
                     element: <HandCursorScreen><StudentResume /></HandCursorScreen>,
+                  },
+                  {
+                    path: "recruiter/drives",
+                    element: <HandCursorScreen><RecruiterDrives /></HandCursorScreen>,
+                  },
+                  {
+                    path: "recruiter/roles/:roleId",
+                    element: <HandCursorScreen><RecruiterApplicants /></HandCursorScreen>,
+                  },
+                  {
+                    path: "recruiter/students/:studentId",
+                    element: <HandCursorScreen><RecruiterStudentProfile /></HandCursorScreen>,
                   },
                 ],
               },

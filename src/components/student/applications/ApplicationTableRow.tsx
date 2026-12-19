@@ -2,13 +2,17 @@ import type { ApplicationRow } from "../shared/types";
 import { ApplicationLogo } from "./ApplicationLogo";
 import { ApplicationStatus } from "./ApplicationStatus";
 import { AlertTriangle, BriefcaseBusiness, CalendarDays, CheckCircle2, CircleMinus, FileText, MapPin } from "lucide-react";
+import { ReviewButton, type ReviewAction } from "./ReviewButton";
 
 export function ApplicationTableRow({
   application,
   onView,
+  review,
 }: {
   application: ApplicationRow;
   onView: (id: string) => void;
+  /** Add / Edit review of the company: the student's own list only. */
+  review?: ReviewAction;
 }) {
   const isOffer = application.status === "Offer" || application.status === "Selected";
   const NextIcon =
@@ -31,7 +35,7 @@ export function ApplicationTableRow({
   return (
     <div
       role="row"
-      className="grid min-w-[1020px] grid-cols-[2.1fr_1fr_1.15fr_1.65fr_.75fr] items-center gap-4 border-t border-slate-100 px-4 py-4 text-xs sm:px-5"
+      className="grid min-w-[1020px] grid-cols-[2.1fr_1fr_1.15fr_1.65fr_.85fr] items-center gap-4 border-t border-slate-100 px-4 py-4 text-xs sm:px-5"
     >
       <div role="cell" className="flex min-w-0 items-center gap-4">
         <ApplicationLogo application={application} />
@@ -74,13 +78,16 @@ export function ApplicationTableRow({
           {application.nextDate}
         </p>
       </div>
-      <button
-        type="button"
-        onClick={() => onView(application.id)}
-        className="h-8 rounded-md border border-cyan-300 px-2 text-[10px] font-semibold text-cyan-600 transition hover:bg-cyan-50"
-      >
-        {application.status === "Offer" ? "View Offer" : "View Details"}
-      </button>
+      <div role="cell" className="flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => onView(application.id)}
+          className="h-8 rounded-md border border-cyan-300 px-2 text-[10px] font-semibold text-cyan-600 transition hover:bg-cyan-50"
+        >
+          {application.status === "Offer" ? "View Offer" : "View Details"}
+        </button>
+        {review && <ReviewButton review={review} className="h-8 text-[10px]" />}
+      </div>
     </div>
   );
 }
