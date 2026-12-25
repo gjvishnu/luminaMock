@@ -289,9 +289,9 @@ export type PlacementTrendMetric = {
   color: string;
   latest: number | null;
   latestLabel: string;
-  first: number | null;
-  /** The year `first` and `change` compare against: the earliest year with a value. */
-  firstYear: number;
+  previous: number | null;
+  /** The year `previous` and `change` compare against: the most recent earlier year with a value. */
+  previousYear: number | null;
   change: number | null;
   changeLabel: string;
   direction: "up" | "down" | "flat" | "none";
@@ -311,6 +311,7 @@ export type AdminDashboardCardKey =
 export type AdminDashboard = {
   stats: {
     totalStudents: { count: number };
+    /** Active students only, every batch. */
     placementEligible: { count: number; percentageOfTotal: number };
     studentsPlaced: { count: number; placementRate: number };
     placementPercentage: { value: number };
