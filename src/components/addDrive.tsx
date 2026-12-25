@@ -1,10 +1,8 @@
 import {
   ArrowLeft,
-  CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
-  Clock3,
   Eye,
   FileText,
   Home,
@@ -44,8 +42,9 @@ import {
   useUpdateDriveRoleMutation,
 } from "../redux/api";
 import { AddCompanyModal } from "./addCompanyModal";
-import { type CatalogModalKind, CatalogModal, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker } from "./formFields";
+import { type CatalogModalKind, CatalogModal, DateField, FieldError, FieldLabel, InputField, SearchableDropdown, SkillsPicker, TimeField } from "./formFields";
 import { getCatalogRecordId, getCatalogRecordLabel, getChangedFields, mergeCatalog } from "./formHelpers";
+import { formatDateValue, formatTimeValue } from "./ui/dateTimeValues";
 import { PdfPreviewModal, type PdfSource } from "./student/shared/PdfPreviewModal";
 import { formatFileSize } from "./student/shared/pdfFile";
 
@@ -762,10 +761,10 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
               </div>
 
               <div className="lg:col-span-4">
-                <PreviewField label="Drive Date" value={driveDate} onEdit={() => handleEditField("driveDate")} />
+                <PreviewField label="Drive Date" value={formatDateValue(driveDate)} onEdit={() => handleEditField("driveDate")} />
               </div>
               <div className="lg:col-span-4">
-                <PreviewField label="Drive Time" value={driveTime} onEdit={() => handleEditField("driveTime")} />
+                <PreviewField label="Drive Time" value={formatTimeValue(driveTime)} onEdit={() => handleEditField("driveTime")} />
               </div>
 
               <div className="lg:col-span-4">
@@ -775,7 +774,7 @@ export const AddDrive = ({ drive }: { drive?: DriveDetailRecord }) => {
                 <PreviewField label="Drive Status" value={driveStatus} onEdit={() => handleEditField("driveStatus")} />
               </div>
               <div className="lg:col-span-4">
-                <PreviewField label="Registration End Date" value={registrationEndDate} onEdit={() => handleEditField("registrationEndDate")} />
+                <PreviewField label="Registration End Date" value={formatDateValue(registrationEndDate)} onEdit={() => handleEditField("registrationEndDate")} />
               </div>
             </div>
           </section>
@@ -1400,84 +1399,6 @@ function SelectField({
       </div>
       <FieldError message={error} />
     </div>
-  );
-}
-
-function DateField({
-  label, placeholder, required = false, value, onChange, error, min, max,
-}: {
-  label: string; placeholder: string; required?: boolean; min?: string; max?: string;
-  value?: string; onChange?: (value: string) => void;
-  error?: string;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const openDatePicker = () => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.type = "date";
-    input.showPicker?.();
-  };
-
-  return (
-    <label className="block">
-      <FieldLabel label={label} required={required} />
-      <div className="relative">
-        <CalendarDays size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          ref={inputRef}
-          type="text"
-          onFocus={(e) => { e.target.type = "date"; }}
-          onClick={openDatePicker}
-          onBlur={(e) => { if (!e.target.value) e.target.type = "text"; }}
-          value={value}
-          min={min}
-          max={max}
-          onChange={onChange ? (e) => onChange(e.target.value) : undefined}
-          placeholder={placeholder}
-          className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
-        />
-      </div>
-      <FieldError message={error} />
-    </label>
-  );
-}
-
-function TimeField({
-  label, placeholder, required = false, value, onChange, error,
-}: {
-  label: string; placeholder: string; required?: boolean;
-  value?: string; onChange?: (value: string) => void;
-  error?: string;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const openTimePicker = () => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.type = "time";
-    input.showPicker?.();
-  };
-
-  return (
-    <label className="block">
-      <FieldLabel label={label} required={required} />
-      <div className="relative">
-        <Clock3 size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          ref={inputRef}
-          type="text"
-          onFocus={(e) => { e.target.type = "time"; }}
-          onClick={openTimePicker}
-          onBlur={(e) => { if (!e.target.value) e.target.type = "text"; }}
-          value={value}
-          onChange={onChange ? (e) => onChange(e.target.value) : undefined}
-          placeholder={placeholder}
-          className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
-        />
-      </div>
-      <FieldError message={error} />
-    </label>
   );
 }
 

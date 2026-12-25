@@ -8,7 +8,8 @@ import {
   useCreateStudentMutation,
   useUpdateStudentMutation,
 } from "../../../redux/api";
-import { FieldError, InputField, SearchableDropdown } from "../../formFields";
+import { DateField, FieldError, InputField, SearchableDropdown } from "../../formFields";
+import { toDateValue } from "../../ui/dateTimeValues";
 import { getApiErrorMessage, getChangedFields } from "../../formHelpers";
 import { CustomSelect } from "../shared/CustomSelect";
 import { ProfileSection } from "../shared/ProfileSection";
@@ -29,13 +30,14 @@ type Fields = {
   location: string;
 };
 
-// CGPA and backlogs are optional, so they are validated separately.
-const fieldMessages: Record<Exclude<keyof Fields, "cgpa" | "backlogs">, string> = {
+const fieldMessages: Record<keyof Fields, string> = {
   name: "Student name is required.",
   registrationNumber: "Registration number is required.",
   departmentId: "Department is required.",
   degreeId: "Program is required.",
   batch: "Graduation year is required.",
+  cgpa: "CGPA is required.",
+  backlogs: "Backlogs are required. Enter 0 if you have none.",
   phone: "Phone is required.",
   dateOfBirth: "Date of birth is required.",
   location: "Location is required.",
@@ -226,6 +228,8 @@ export function BasicDetailsEditor({
         <div>
           <InputField
             label="CGPA"
+            required
+            inputMode="decimal"
             placeholder="e.g. 8.75"
             value={fields.cgpa}
             maxLength={5}
@@ -237,6 +241,8 @@ export function BasicDetailsEditor({
         <div>
           <InputField
             label="Backlogs"
+            required
+            inputMode="numeric"
             placeholder="e.g. 0"
             value={fields.backlogs}
             maxLength={2}
@@ -254,7 +260,7 @@ export function BasicDetailsEditor({
         </div>
 
         <div>
-          <InputField label="Date of Birth" required type="date" placeholder="" value={fields.dateOfBirth} onChange={(value) => setField("dateOfBirth", value)} error={errors.dateOfBirth} />
+          <DateField label="Date of Birth" required placeholder="Select date of birth" max={toDateValue(new Date())} fromYear={new Date().getFullYear() - 70} showToday={false} value={fields.dateOfBirth} onChange={(value) => setField("dateOfBirth", value)} error={errors.dateOfBirth} />
         </div>
 
         <div>

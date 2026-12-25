@@ -8,7 +8,7 @@ import {
   useDeleteInternshipMutation,
   useUpdateInternshipMutation,
 } from "../../../redux/api";
-import { FieldError, InputField } from "../../formFields";
+import { DateField, FieldError, InputField } from "../../formFields";
 import { getApiErrorMessage } from "../../formHelpers";
 import { DetailCard } from "../shared/DetailCard";
 import { SectionSaveFooter } from "./SectionSaveFooter";
@@ -192,8 +192,8 @@ export function InternshipsEditor({
               <div className="grid gap-3 sm:grid-cols-2">
                 <InputField label="Role" required placeholder="Frontend Developer Intern" maxLength={150} value={row.title} onChange={(title) => updateRow(row.key, { title })} error={rowErrors.title} />
                 <InputField label="Company" required placeholder="Company name" maxLength={150} value={row.companyName} onChange={(companyName) => updateRow(row.key, { companyName })} error={rowErrors.companyName} />
-                <InputField label="Start Date" required type="date" placeholder="" max={today()} value={row.startDate} onChange={(startDate) => updateDates(row, { startDate })} error={rowErrors.startDate} />
-                <InputField label="End Date" type="date" placeholder="" min={row.startDate || undefined} value={row.endDate} onChange={(endDate) => updateDates(row, { endDate })} error={rowErrors.endDate} />
+                <DateField label="Start Date" required placeholder="Select start date" max={today()} showToday={false} value={row.startDate} onChange={(startDate) => updateDates(row, { startDate })} error={rowErrors.startDate} />
+                <DateField label="End Date" placeholder="Select end date" clearable min={row.startDate || undefined} value={row.endDate} onChange={(endDate) => updateDates(row, { endDate })} error={rowErrors.endDate} />
               </div>
               <label className="mt-3 block">
                 <span className="mb-1.5 block text-xs font-bold text-slate-800">Description <span className="ml-1 font-bold text-red-500">*</span></span>

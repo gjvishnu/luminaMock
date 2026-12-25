@@ -1,7 +1,9 @@
 import { Check, ChevronDown, LoaderCircle, MapPin, Plus, Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { DepartmentRecord, SkillRecord } from "../redux/api";
 import { getCatalogRecordId, getCatalogRecordLabel } from "./formHelpers";
+import { DatePicker, type DatePickerProps } from "./ui/datePicker";
+import { TimePicker, type TimePickerProps } from "./ui/timePicker";
 
 export type CatalogModalKind = "skill" | "department" | "degree";
 
@@ -125,6 +127,34 @@ export function InputField({
       />
       <FieldError message={error} />
     </label>
+  );
+}
+
+/** Labelled date picker for forms; same look in every browser. Value is "YYYY-MM-DD". */
+export function DateField({
+  label, required = false, error, ...pickerProps
+}: { label: string; required?: boolean; error?: string } & Omit<DatePickerProps, "invalid" | "aria-labelledby">) {
+  const labelId = useId();
+  return (
+    <div className="block">
+      <span id={labelId}><FieldLabel label={label} required={required} /></span>
+      <DatePicker {...pickerProps} invalid={Boolean(error)} aria-labelledby={labelId} />
+      <FieldError message={error} />
+    </div>
+  );
+}
+
+/** Labelled time picker for forms; same look in every browser. Value is 24-hour "HH:mm". */
+export function TimeField({
+  label, required = false, error, ...pickerProps
+}: { label: string; required?: boolean; error?: string } & Omit<TimePickerProps, "invalid" | "aria-labelledby">) {
+  const labelId = useId();
+  return (
+    <div className="block">
+      <span id={labelId}><FieldLabel label={label} required={required} /></span>
+      <TimePicker {...pickerProps} invalid={Boolean(error)} aria-labelledby={labelId} />
+      <FieldError message={error} />
+    </div>
   );
 }
 
